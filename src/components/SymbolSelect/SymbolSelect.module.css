@@ -1,0 +1,22 @@
+.select {
+  height: 24px;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  font: inherit;
+  font-weight: 600;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.select:hover {
+  border-color: var(--color-border-strong);
+}
+
+.compact {
+  height: 20px;
+  font-size: var(--font-size-sm);
+  border-color: transparent;
+  background: transparent;
+}

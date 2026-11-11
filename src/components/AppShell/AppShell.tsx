@@ -1,12 +1,18 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Activity, Settings } from 'lucide-react';
+import { Activity } from 'lucide-react';
 import styles from './AppShell.module.css';
 
 interface AppShellProps {
+  /** Controls shown in the header next to the brand. */
+  toolbar?: ReactNode;
+  /** Optional bar below the header (e.g. clusters). */
+  subheader?: ReactNode;
+  /** Items shown on the left of the status bar. */
+  status?: ReactNode;
   children: ReactNode;
 }
 
-export function AppShell({ children }: AppShellProps) {
+export function AppShell({ toolbar, subheader, status, children }: AppShellProps) {
   return (
     <div className={styles.shell}>
       <header className={styles.header}>
@@ -14,20 +20,15 @@ export function AppShell({ children }: AppShellProps) {
           <Activity size={18} strokeWidth={2} aria-hidden="true" />
           <span className={styles.brandName}>Market Workstation</span>
         </div>
-        <div className={styles.headerActions}>
-          <button type="button" className={styles.iconButton} aria-label="Settings" title="Settings">
-            <Settings size={16} aria-hidden="true" />
-          </button>
-        </div>
+        <div className={styles.toolbar}>{toolbar}</div>
       </header>
+
+      {subheader}
 
       <main className={styles.workspace}>{children}</main>
 
       <footer className={styles.statusBar}>
-        <span className={styles.status}>
-          <span className={styles.statusDot} aria-hidden="true" />
-          Not connected
-        </span>
+        <div className={styles.statusItems}>{status}</div>
         <UtcClock />
       </footer>
     </div>

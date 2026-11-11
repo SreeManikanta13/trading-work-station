@@ -1,0 +1,16 @@
+.row {
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--color-surface-muted);
+}
+
+.selected,
+.selected:hover {
+  background: var(--color-accent-soft);
+}
+
+.symbol {
+  font-weight: 600;
+}
