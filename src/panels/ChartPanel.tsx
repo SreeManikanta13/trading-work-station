@@ -11,7 +11,9 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts';
 import { PanelMessage } from '../components/PanelMessage/PanelMessage';
-import { useCandles, usePrecision } from '../market/hooks';
+import { candleStatus } from '../market/dataStatus';
+import { useCandles, useConnection, usePrecision, useStreamDelay } from '../market/hooks';
+import { useNow } from '../market/useNow';
 import type { Candle } from '../market/types';
 import { countRender } from '../renderCounter';
 import type { PanelProps } from './types';
@@ -49,6 +51,11 @@ export function ChartPanel({ symbol }: PanelProps) {
   const series = useCandles(symbol);
   const { priceDecimals } = usePrecision(symbol);
   const hasData = (series?.candles.length ?? 0) > 0;
+  // Candles that aren't live (history only, reconnecting, stale) are dimmed, like the trade tape.
+  const connection = useConnection();
+  const now = useNow();
+  const delayMs = useStreamDelay();
+  const dimmed = hasData && candleStatus(series, connection, now, delayMs).state !== 'live';
 
   // Create the chart once; autoSize follows the panel as it is resized.
   useEffect(() => {
@@ -107,7 +114,7 @@ export function ChartPanel({ symbol }: PanelProps) {
   }, [series, symbol]);
 
   return (
-    <div className={styles.wrapper}>
+    <div className={`${styles.wrapper} ${dimmed ? styles.dimmed : ''}`} data-dimmed={dimmed}>
       <div ref={containerRef} className={styles.chart} aria-label={`${symbol} 1m candlestick chart`} role="img" />
       {!hasData && (
         <div className={styles.overlay}>

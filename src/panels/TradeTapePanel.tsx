@@ -27,7 +27,8 @@ export function TradeTapePanel({ symbol }: PanelProps) {
   // Only rows that fit are rendered; once the user scrolls the tape, all retained rows are.
   const rowCount = scrolled ? DISPLAYED_TRADES : visibleRows;
 
-  const dimmed = status.state === 'reconnecting' || status.state === 'stale';
+  // Anything not live (history only, reconnecting, stale, error) is dimmed.
+  const dimmed = status.state !== 'live';
   const empty = !tape || tape.trades.length === 0;
 
   return (
@@ -46,12 +47,16 @@ export function TradeTapePanel({ symbol }: PanelProps) {
         )
       ) : (
         <table className={`${table.table} ${styles.tape} ${dimmed ? styles.stale : ''}`} aria-label={`${symbol} trades`}>
-          {/* Fixed column widths with table-layout: fixed, so new rows never re-measure the table. */}
+          {/*
+            table-layout: fixed, so new rows never re-measure the table. Time (HH:MM:SS), Quantity
+            and Side get fixed pixel widths sized for their content; Price (the widest value) gets
+            the rest. Fits without truncation from ~260 px wide panels.
+          */}
           <colgroup>
-            <col style={{ width: '27%' }} />
-            <col style={{ width: '31%' }} />
-            <col style={{ width: '27%' }} />
-            <col style={{ width: '15%' }} />
+            <col style={{ width: 70 }} />
+            <col />
+            <col style={{ width: 70 }} />
+            <col style={{ width: 34 }} />
           </colgroup>
           <thead>
             <tr>

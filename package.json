@@ -15,7 +15,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "perf": "node perf/loadTest.mjs",
-    "bench": "vitest bench --run"
+    "bench": "vitest bench --run",
+    "perf:profile": "node perf/profile.mjs",
+    "live-check": "node perf/liveCheck.mjs"
   },
   "dependencies": {
     "axios": "^1.21.1",

@@ -99,3 +99,16 @@ describe('watchlist', () => {
     expect(isTickerStale(undefined, open, NOW)).toBe(true);
   });
 });
+
+describe('initial connection that keeps failing', () => {
+  const failing = (attempt: number): ConnectionState => ({ status: 'connecting', host: 'wss://x', streamCount: 0, attempt });
+
+  it('is loading for the first attempts, then an error with the attempt count', () => {
+    expect(orderBookStatus(undefined, failing(1), NOW).state).toBe('loading');
+    expect(orderBookStatus(undefined, failing(2), NOW).state).toBe('loading');
+    const status = orderBookStatus(undefined, failing(3), NOW);
+    expect(status.state).toBe('error');
+    expect(status.detail).toContain('attempt 3');
+    expect(tradeTapeStatus({ status: 'live', trades: [], updatedAt: NOW }, failing(4), NOW).state).toBe('error');
+  });
+});

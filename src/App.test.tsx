@@ -240,3 +240,21 @@ describe('rendering isolation', () => {
     expect(screen.getByRole('menuitem', { name: 'Venue' })).toBeInTheDocument();
   });
 });
+
+describe('history-only data', () => {
+  it('dims REST-loaded trades until the stream is live', () => {
+    useMarketDataStore.setState({
+      connection: { status: 'connecting', host: 'wss://stream.binance.com:9443', streamCount: 0, attempt: 1 },
+      tradeTapes: {
+        BTCUSDT: { status: 'live', updatedAt: Date.now(), trades: [{ id: 1, time: Date.now(), price: '73900.00', quantity: '0.1', side: 'buy' }] },
+      },
+    });
+    const { rerender } = render(<App />);
+    const table = within(screen.getByRole('region', { name: 'Trade Tape – Majors' })).getByRole('table');
+    expect(table.className).toMatch(/stale/);
+
+    useMarketDataStore.setState({ connection: { status: 'open', host: 'wss://stream.binance.com:9443', streamCount: 5, attempt: 0 } });
+    rerender(<App />);
+    expect(within(screen.getByRole('region', { name: 'Trade Tape – Majors' })).getByRole('table').className).not.toMatch(/stale/);
+  });
+});

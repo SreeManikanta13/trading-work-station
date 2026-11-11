@@ -3,7 +3,7 @@ import { Copy, Download, EllipsisVertical, FilePlus, Pencil, RotateCcw, Trash, U
 import { DropdownMenu } from '../../components/DropdownMenu/DropdownMenu';
 import { RenameInput } from '../../components/RenameInput/RenameInput';
 import { selectActiveWorkspace, useWorkspaceStore } from '../store';
-import { downloadWorkspace, parseWorkspaceFile } from '../transfer';
+import { MAX_IMPORT_BYTES, downloadWorkspace, parseWorkspaceFile } from '../transfer';
 import styles from './WorkspaceMenu.module.css';
 
 /** Workspace switcher plus create / rename / duplicate / import / export / delete actions. */
@@ -19,6 +19,11 @@ export function WorkspaceMenu() {
     const file = event.target.files?.[0];
     event.target.value = ''; // allow importing the same file again
     if (!file) return;
+    // Validated before use: size first (without reading the file), then JSON + schema + references.
+    if (file.size > MAX_IMPORT_BYTES) {
+      setError('The file is too large to be a workspace file.');
+      return;
+    }
     const result = parseWorkspaceFile(await file.text());
     if (result.ok) {
       actions().importWorkspace(result.workspace);

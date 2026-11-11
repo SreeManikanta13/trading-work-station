@@ -1,9 +1,10 @@
 /**
  * Browser load test for the workstation. See PERF.md.
  *
- *   npm run build && npx vite preview --port 4173   (in another terminal)
  *   npm run perf -- --scenario=busy --cpu=1 --seconds=30
  *
+ * Builds the app and serves it with `vite preview` automatically (pass --url to test a server
+ * you started yourself).
  * Options: --scenario=busy|stress30  --cpu=<throttle factor>  --seconds=<measure window>
  *          --trades=<aggTrades/s per symbol>  --url=<app url>  --no-reliability
  *
@@ -11,6 +12,7 @@
  * resyncs, page errors, workspace/reconnect/delay checks). Performance numbers never fail the run.
  */
 import { chromium } from 'playwright';
+import { startApp } from './server.mjs';
 import { Simulator } from './simulator.mjs';
 import { altWorkspace, busyWorkspace, stressWorkspace } from './workspaces.mjs';
 
@@ -19,7 +21,8 @@ const SCENARIO = args.scenario ?? 'busy';
 const CPU = Number(args.cpu ?? 1);
 const SECONDS = Number(args.seconds ?? 30);
 const TRADES = Number(args.trades ?? 100);
-const URL_ = args.url ?? 'http://localhost:4173/';
+const app = args.url ? null : await startApp({ mode: 'preview' });
+const URL_ = args.url ?? app.url;
 const RELIABILITY = args['no-reliability'] === undefined && SCENARIO === 'busy';
 
 const main = SCENARIO === 'stress30' ? stressWorkspace() : busyWorkspace();
@@ -249,6 +252,7 @@ if (RELIABILITY) {
 metrics.pageErrors = pageErrors;
 sim.stop();
 await browser.close();
+await app?.close();
 
 // Correctness and reliability are pass/fail; performance metrics are informational only.
 const failures = [];

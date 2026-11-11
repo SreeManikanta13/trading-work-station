@@ -54,3 +54,10 @@ describe('import validation of ids and symbols', () => {
     expect(parseWorkspaceFile(JSON.stringify(file)).ok).toBe(false);
   });
 });
+
+describe('import size limit', () => {
+  it('rejects text larger than a workspace file could be, before parsing', () => {
+    const huge = `{"padding":"${'x'.repeat(1_000_001)}"}`;
+    expect(parseWorkspaceFile(huge)).toEqual({ ok: false, error: 'The file is too large to be a workspace file.' });
+  });
+});

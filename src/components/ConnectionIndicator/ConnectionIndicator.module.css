@@ -15,6 +15,14 @@
   background: var(--color-up);
 }
 
+.indicator[data-status='failing'] {
+  color: var(--color-down);
+}
+
+.indicator[data-status='failing'] .dot {
+  background: var(--color-down);
+}
+
 .indicator[data-status='connecting'] .dot,
 .indicator[data-status='reconnecting'] .dot {
   background: var(--color-warning);

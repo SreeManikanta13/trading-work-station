@@ -23,7 +23,7 @@ export interface DataStatus {
 }
 
 /** How long without updates before data counts as stale. */
-export const STALE_AFTER_MS = {
+const STALE_AFTER_MS = {
   /** `@ticker` pushes every second. */
   ticker: 10_000,
   /** `@depth@100ms` pushes whenever the book changes, constantly for liquid symbols. */
@@ -37,13 +37,16 @@ export const STALE_AFTER_MS = {
 const seconds = (ms: number) => `${Math.round(ms / 1000)}s`;
 
 /** Events processed this late (above the normal baseline) make live data count as stale. */
-export const DELAYED_AFTER_MS = 3000;
+const DELAYED_AFTER_MS = 3000;
 
 function delayed(delayMs: number): DataStatus | null {
   return delayMs > DELAYED_AFTER_MS
     ? { state: 'stale', detail: `Data delayed by ${(delayMs / 1000).toFixed(1)}s — updates are arriving or being processed late` }
     : null;
 }
+
+/** Failed attempts before a connection that has never succeeded is reported as an error. */
+export const CONNECT_FAILURES_BEFORE_ERROR = 3;
 
 /** Status while the stream is not open, or null when it is. */
 function connectionStatus(connection: ConnectionState): DataStatus | null {
@@ -53,6 +56,13 @@ function connectionStatus(connection: ConnectionState): DataStatus | null {
     case 'reconnecting':
       return { state: 'reconnecting', detail: 'Connection lost — showing data from before the disconnect' };
     case 'connecting':
+      if (connection.attempt >= CONNECT_FAILURES_BEFORE_ERROR) {
+        return {
+          state: 'error',
+          detail: `Can't connect to the market data stream (attempt ${connection.attempt}); retrying automatically. A firewall or network may be blocking WebSockets.`,
+        };
+      }
+      return { state: 'loading', detail: 'Connecting to the market data stream' };
     case 'idle':
       return { state: 'loading', detail: 'Connecting to the market data stream' };
   }

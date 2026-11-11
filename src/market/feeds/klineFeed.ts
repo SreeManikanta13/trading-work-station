@@ -6,7 +6,7 @@ import { retryDelay } from './errors';
 import type { Feed, FeedContext, FeedSnapshot } from './types';
 
 /** Maximum candles retained per symbol. */
-export const MAX_CANDLES = 1000;
+const MAX_CANDLES = 1000;
 
 function fromRest(k: KlineRest): Candle {
   return { time: k[0] / 1000, open: Number(k[1]), high: Number(k[2]), low: Number(k[3]), close: Number(k[4]), volume: Number(k[5]) };

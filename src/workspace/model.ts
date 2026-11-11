@@ -15,7 +15,7 @@ function cleanName(name: string): string | null {
 }
 
 /** Names are limited to this many characters by the schema. */
-export const MAX_NAME_LENGTH = 60;
+const MAX_NAME_LENGTH = 60;
 
 /**
  * Returns `base`, or `base (2)`, `base (3)`… if the name is taken. The base is shortened as needed

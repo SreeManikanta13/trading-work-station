@@ -110,10 +110,6 @@ export const ControlSuccessSchema = z.object({ result: z.unknown(), id: requestI
 export const ControlErrorSchema = z.object({ code: z.number(), msg: z.string(), id: requestId.optional() });
 
 export type DepthSnapshot = z.infer<typeof DepthSnapshotSchema>;
-export type DepthEvent = z.infer<typeof DepthEventSchema>;
-export type TickerEvent = z.infer<typeof TickerEventSchema>;
-export type AggTradeEvent = z.infer<typeof AggTradeEventSchema>;
-export type KlineEvent = z.infer<typeof KlineEventSchema>;
 export type Ticker24h = z.infer<typeof Ticker24hSchema>;
 export type AggTradeRest = z.infer<typeof AggTradeRestSchema>;
 export type KlineRest = z.infer<typeof KlineRestSchema>;

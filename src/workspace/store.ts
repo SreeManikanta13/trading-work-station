@@ -37,7 +37,7 @@ interface WorkspaceActions {
   updateScreenLayouts: (screenId: string, layouts: Partial<Record<Breakpoint, readonly LayoutItem[]>>) => void;
 }
 
-export type WorkspaceStore = WorkspaceData & WorkspaceActions;
+type WorkspaceStore = WorkspaceData & WorkspaceActions;
 
 export function initialWorkspaceData(): WorkspaceData {
   const workspaces = createDefaultWorkspaces();

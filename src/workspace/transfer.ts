@@ -19,9 +19,13 @@ export function serializeWorkspace(workspace: Workspace): string {
   );
 }
 
-export type ParseResult = { ok: true; workspace: Workspace } | { ok: false; error: string };
+type ParseResult = { ok: true; workspace: Workspace } | { ok: false; error: string };
+
+/** Workspace files are a few KB; anything far larger is not a workspace file. */
+export const MAX_IMPORT_BYTES = 1_000_000;
 
 export function parseWorkspaceFile(text: string): ParseResult {
+  if (text.length > MAX_IMPORT_BYTES) return { ok: false, error: 'The file is too large to be a workspace file.' };
   let json: unknown;
   try {
     json = JSON.parse(text);

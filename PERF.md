@@ -12,7 +12,7 @@ on the same setup, not as absolute guarantees.
 | Machine | Cloud container, Intel Xeon @ 2.10 GHz, 4 vCPU, 16 GB RAM |
 | Browser | Headless Chromium 153 (Playwright 1.63), viewport 1920×1080 |
 | Build | Production build (`npm run build`) served by `vite preview` |
-| Market data | Simulated Binance server (`perf/simulator.mjs`), see below. Real Binance streams could not be used: the development container's proxy blocks WebSocket connections. |
+| Market data | Simulated Binance server (`perf/simulator.mjs`), see below. Simulated on purpose: it lets the load be controlled and every displayed order book be checked exactly. Real-data correctness is checked separately by `npm run live-check` (see README). |
 | CPU throttling | Runs at 1× (the container's CPU) and 4× (Chrome DevTools CPU throttling, to approximate a slower laptop) |
 | "Before" | `main` at the start of this phase, plus only the opt-in diagnostics hook the harness needs |
 | "After" | This branch |
@@ -45,12 +45,6 @@ Workload per subscribed symbol:
 ## How to run it
 
 ```bash
-npm run build
-```
-```bash
-npx vite preview --port 4173
-```
-```bash
 npm run perf -- --scenario=busy --cpu=1 --seconds=30
 ```
 ```bash
@@ -60,8 +54,10 @@ npm run perf -- --scenario=stress30 --cpu=4 --seconds=30
 npm run bench
 ```
 
-`perf/profile.mjs` records a CPU profile and a browser trace of the busy scenario (main-thread time
-split into JS, style, layout and paint). Use it against an unminified build to read function names:
+`npm run perf` builds the app and serves it with `vite preview` itself: one command, no second
+terminal (pass `--url` to test a server you started). `npm run perf:profile` records a CPU profile
+and a browser trace of the busy scenario (main-thread time split into JS, style, layout and paint).
+Use it against an unminified build to read function names:
 
 ```bash
 npx vite build --minify false --outDir dist-profile
@@ -70,7 +66,7 @@ npx vite build --minify false --outDir dist-profile
 npx vite preview --port 4174 --outDir dist-profile
 ```
 ```bash
-node perf/profile.mjs --seconds=15 --cpu=4 --url=http://localhost:4174/
+npm run perf:profile -- --seconds=15 --cpu=4 --url=http://localhost:4174/
 ```
 
 The page is opened with `?diagnostics`, which exposes the stores and per-component render counters
@@ -106,6 +102,10 @@ After all order books are live and a 5 s warm-up, over the measurement window:
 ## Results
 
 30-second measurement windows. Before → after on the same machine and the same workload.
+
+**Re-verified on `main` after the review fixes** (commit `1272832`, busy scenario, 20 s): 60.0 fps
+at 1× and 53.2 fps at 4×, all books exact with one snapshot each, all reliability checks passing.
+This is consistent with the tables below.
 
 ### busy (10 panels, ≈342 msg/s)
 
@@ -251,8 +251,8 @@ layout 1,519 → **594 ms**, paint 1,122 → **493 ms**, style 458 → **181 ms*
 
 ## Limitations of these measurements
 
-- **Simulated, not live, data.** Real Binance streams could not be reached from the test
-  environment (WebSocket blocked by its proxy). Real traffic differs: depth event sizes vary with
+- **Simulated, not live, data.** The load figures use the simulator; `npm run live-check` verifies
+  correctness against real Binance streams but does not measure speed. Real traffic differs: depth event sizes vary with
   volatility, and trade rates vary hugely between symbols and over the day.
 - **Harness overhead is included.** Playwright's `routeWebSocket` delivers each simulated message
   through injected in-page script. In the 4× profile, roughly half of all JS self time was outside
