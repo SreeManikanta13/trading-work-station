@@ -6,6 +6,7 @@
 import { chromium } from 'playwright';
 import { writeFileSync } from 'node:fs';
 import { Simulator } from './simulator.mjs';
+import { busyWorkspace } from './workspaces.mjs';
 
 const args = Object.fromEntries(process.argv.slice(2).map((a) => a.replace(/^--/, '').split('=')));
 const SECONDS = Number(args.seconds ?? 15);
@@ -13,9 +14,7 @@ const sim = new Simulator({ tradesPerSecond: Number(args.trades ?? 100) });
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
 await sim.attach(page);
-const { readFileSync } = await import('node:fs');
-// Reuse the busy workspace from the load test by importing its module source would run it; rebuild minimally instead.
-const ws = JSON.parse(readFileSync(new URL('./busyWorkspace.json', import.meta.url), 'utf8'));
+const ws = busyWorkspace();
 await page.addInitScript((state) => localStorage.setItem('market-workstation:workspaces', JSON.stringify({ state, version: 1 })), { workspaces: [ws], activeWorkspaceId: ws.id });
 await page.goto(args.url ?? 'http://localhost:4173/');
 await page.waitForTimeout(6000);
