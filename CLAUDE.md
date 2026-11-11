@@ -11,3 +11,12 @@ Name branches after the task, never with random or auto-generated names
 - If the session was assigned a randomly named branch, create a task-named branch
   instead and develop/push there.
 - One branch per task; don't reuse a branch for unrelated work.
+
+## Branching and merging workflow
+
+- `main` is the default and integration branch.
+- Work is delivered phase by phase: each phase gets its own branch (e.g. `claude/phase-2-...`)
+  and is merged into `main` via a pull request once reviewed.
+- Start a new phase branch from the latest `main`. If the previous phase isn't merged yet,
+  branch from the previous phase branch so the work stacks, and say so in the PR.
+- Never push directly to `main`.
