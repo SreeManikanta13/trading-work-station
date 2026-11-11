@@ -1,18 +1,27 @@
-import { useMemo } from 'react';
-import { getRecentTrades } from '../market/mockMarket';
-import { formatDecimal, formatTime } from '../market/format';
-import { useMarketTime } from '../market/useMarketTime';
+import { PanelMessage } from '../components/PanelMessage/PanelMessage';
+import { formatFixed, formatTime } from '../market/format';
+import { usePrecision, useTradeTape } from '../market/hooks';
 import type { PanelProps } from './types';
 import table from './table.module.css';
+import styles from './TradeTapePanel.module.css';
 
-const TRADE_LIMIT = 50;
+/** Trades rendered; the feed retains more (bounded) for backfill and deduplication. */
+const DISPLAYED_TRADES = 60;
 
 export function TradeTapePanel({ symbol }: PanelProps) {
-  const now = useMarketTime();
-  const trades = useMemo(() => getRecentTrades(symbol, now, TRADE_LIMIT), [symbol, now]);
+  const tape = useTradeTape(symbol);
+  const { priceDecimals, quantityDecimals } = usePrecision(symbol);
+
+  if (!tape || tape.trades.length === 0) {
+    return tape?.status === 'error' ? (
+      <PanelMessage tone="error" title="Trades unavailable" detail="Retrying…" />
+    ) : (
+      <PanelMessage title="Loading trades…" />
+    );
+  }
 
   return (
-    <table className={table.table} aria-label={`${symbol} trades`}>
+    <table className={`${table.table} ${tape.status === 'stale' ? styles.stale : ''}`} aria-label={`${symbol} trades`}>
       <thead>
         <tr>
           <th>Time</th>
@@ -22,13 +31,13 @@ export function TradeTapePanel({ symbol }: PanelProps) {
         </tr>
       </thead>
       <tbody>
-        {trades.map((trade) => {
+        {tape.trades.slice(0, DISPLAYED_TRADES).map((trade) => {
           const sideClass = trade.side === 'buy' ? table.up : table.down;
           return (
             <tr key={trade.id}>
               <td className={`${table.num} ${table.muted}`}>{formatTime(trade.time)}</td>
-              <td className={`${table.num} ${sideClass}`}>{formatDecimal(trade.price)}</td>
-              <td className={table.num}>{formatDecimal(trade.quantity)}</td>
+              <td className={`${table.num} ${sideClass}`}>{formatFixed(trade.price, priceDecimals)}</td>
+              <td className={table.num}>{formatFixed(trade.quantity, quantityDecimals)}</td>
               <td className={sideClass}>{trade.side === 'buy' ? 'Buy' : 'Sell'}</td>
             </tr>
           );

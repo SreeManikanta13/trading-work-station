@@ -1,0 +1,21 @@
+.indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-text-subtle);
+}
+
+.indicator[data-status='open'] .dot {
+  background: var(--color-up);
+}
+
+.indicator[data-status='connecting'] .dot,
+.indicator[data-status='reconnecting'] .dot {
+  background: var(--color-warning);
+}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AppShell } from './components/AppShell/AppShell';
+import { ConnectionIndicator } from './components/ConnectionIndicator/ConnectionIndicator';
 import { ClusterBar } from './workspace/components/ClusterBar';
 import { ScreenTabs } from './workspace/components/ScreenTabs';
 import { WorkspaceGrid } from './workspace/components/WorkspaceGrid';
@@ -36,7 +37,7 @@ export function App() {
       subheader={<ClusterBar workspace={workspace} screenId={(screen ?? fallbackScreen)?.id ?? ''} />}
       status={
         <>
-          <span className={styles.mockBadge}>Mock data</span>
+          <ConnectionIndicator />
           <span>
             {workspace.name} · Screen {screenIndex + 1} of {workspace.screens.length}
           </span>

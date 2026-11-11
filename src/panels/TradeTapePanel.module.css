@@ -1,0 +1,4 @@
+/* Shown while the stream is disconnected: the trades may be out of date. */
+.stale {
+  opacity: 0.5;
+}
