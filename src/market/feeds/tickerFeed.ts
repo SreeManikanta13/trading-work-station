@@ -12,12 +12,27 @@ export class TickerSnapshotLoader {
   private readonly rest: MarketRestApi;
   private pending = new Map<string, ((ticker: Ticker | null) => void)[]>();
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private disposed = false;
 
   constructor(rest: MarketRestApi) {
     this.rest = rest;
   }
 
+  /** Cancels the pending batch (no request is sent) and resolves its waiters with null. */
+  dispose(): void {
+    this.disposed = true;
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+    this.pending.forEach((waiters) => {
+      waiters.forEach((resolve) => {
+        resolve(null);
+      });
+    });
+    this.pending.clear();
+  }
+
   load(symbol: string): Promise<Ticker | null> {
+    if (this.disposed) return Promise.resolve(null);
     return new Promise((resolve) => {
       const waiting = this.pending.get(symbol) ?? [];
       waiting.push(resolve);

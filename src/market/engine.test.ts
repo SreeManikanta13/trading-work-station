@@ -162,3 +162,22 @@ describe('MarketDataEngine — invalidation', () => {
     expect(store.getState().orderBooks.BTCUSDT).toMatchObject({ status: 'syncing', syncReason: 'gap', bids: [] });
   });
 });
+
+describe('MarketDataEngine — dispose', () => {
+  it('cancels pending ticker batches and precision retries, and ignores late responses', async () => {
+    const { engine, rest, store, setState } = setup();
+    rest.getExchangeInfo.mockRejectedValueOnce(new Error('offline'));
+    engine.watchTickers(['BTCUSDT']); // schedules a 50 ms ticker batch and requests precision
+    await vi.advanceTimersByTimeAsync(0); // precision fails → retry scheduled
+    engine.dispose();
+    setState.mockClear();
+
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(rest.getTickers24h).not.toHaveBeenCalled();
+    expect(rest.getExchangeInfo).toHaveBeenCalledTimes(1);
+    expect(setState).not.toHaveBeenCalled();
+    expect(store.getState().precision).toEqual({});
+    engine.watchOrderBook('BTCUSDT')(); // no-op after dispose
+    expect(engine.activeFeedKeys).toEqual([]);
+  });
+});

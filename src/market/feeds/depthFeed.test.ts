@@ -154,3 +154,25 @@ describe('DepthFeed', () => {
     expect(markDirty).not.toHaveBeenCalled();
   });
 });
+
+describe('DepthFeed — gap found while replaying the buffer', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('reports the book as invalid (gap), publishing immediately', async () => {
+    const { feed, stream, snapshots, markDirty } = setup();
+    stream.push(STREAM, depthEvent(10, 11));
+    stream.push(STREAM, depthEvent(20, 21)); // 12–19 missing inside the buffer
+    markDirty.mockClear();
+    await resolveSnapshot(snapshots[0], snapshot(10));
+
+    expect(feed.view()).toMatchObject({ status: 'syncing', syncReason: 'gap', bids: [] });
+    expect(markDirty).toHaveBeenCalledWith(true);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(snapshots).toHaveLength(2); // resynchronising
+  });
+});
