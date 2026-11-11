@@ -54,6 +54,8 @@ export class MarketDataEngine implements MarketDataSource {
   private readonly removed = new Map<string, Pick<Feed, 'collection' | 'symbol'>>();
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private precisionRequested = false;
+  private precisionTimer: ReturnType<typeof setTimeout> | null = null;
+  private disposed = false;
 
   constructor({ rest, stream, store = useMarketDataStore, flushIntervalMs = 250, releaseDelayMs = 3000 }: EngineOptions) {
     this.rest = rest;
@@ -97,8 +99,12 @@ export class MarketDataEngine implements MarketDataSource {
 
   /** Stops every feed and pending timer immediately (used on teardown). */
   dispose(): void {
+    this.disposed = true;
     if (this.flushTimer !== null) clearTimeout(this.flushTimer);
     this.flushTimer = null;
+    if (this.precisionTimer !== null) clearTimeout(this.precisionTimer);
+    this.precisionTimer = null;
+    this.tickerLoader.dispose();
     this.entries.forEach((entry) => {
       if (entry.stopTimer !== null) clearTimeout(entry.stopTimer);
       entry.feed.stop();
@@ -114,6 +120,7 @@ export class MarketDataEngine implements MarketDataSource {
   }
 
   private acquire(key: string, create: (ctx: FeedContext) => Feed): () => void {
+    if (this.disposed) return () => undefined;
     let entry = this.entries.get(key);
     if (entry) {
       entry.refs++;
@@ -210,10 +217,11 @@ export class MarketDataEngine implements MarketDataSource {
 
   /** Loads tick/step sizes once from exchangeInfo, retrying with backoff on failure. */
   private loadPrecision(attempt = 0): void {
-    if (this.precisionRequested && attempt === 0) return;
+    if (this.disposed || (this.precisionRequested && attempt === 0)) return;
     this.precisionRequested = true;
     this.rest.getExchangeInfo(SYMBOL_NAMES).then(
       (info) => {
+        if (this.disposed) return;
         const precision: Record<string, SymbolPrecision> = {};
         for (const { symbol, filters } of info.symbols) {
           const tick = filters.find((f) => f.filterType === 'PRICE_FILTER')?.tickSize;
@@ -223,7 +231,9 @@ export class MarketDataEngine implements MarketDataSource {
         this.store.setState({ precision });
       },
       () => {
-        setTimeout(() => {
+        if (this.disposed) return;
+        this.precisionTimer = setTimeout(() => {
+          this.precisionTimer = null;
           this.loadPrecision(attempt + 1);
         }, backoffDelay(attempt, 2000, 60_000));
       },

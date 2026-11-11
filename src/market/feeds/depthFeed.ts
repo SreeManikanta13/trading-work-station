@@ -117,8 +117,15 @@ export class DepthFeed implements Feed {
           this.attempt = 0;
           this.message = null;
           this.updatedAt = Date.now();
-        } else if (result === 'stale' || result === 'gap') {
-          // Snapshot older than the buffered events (or buffer has a gap): fetch a newer one soon.
+        } else if (result === 'gap') {
+          // The buffered events themselves have a gap: the replayed book was invalid.
+          this.reason = 'gap';
+          this.message = 'Missed depth updates (sequence gap) — book discarded, resynchronising';
+          this.scheduleRetry(backoffDelay(this.attempt++, 250, 5000));
+          this.ctx.markDirty(true);
+          return;
+        } else if (result === 'stale') {
+          // Snapshot older than the buffered events: fetch a newer one soon.
           this.scheduleRetry(backoffDelay(this.attempt++, 250, 5000));
         }
         this.ctx.markDirty();
