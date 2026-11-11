@@ -1,0 +1,82 @@
+/*
+ * Global theme tokens and base styles.
+ * Component styles live in co-located *.module.css files and reference these variables.
+ */
+:root {
+  /* Surfaces */
+  --color-bg: #f4f6f9;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f8f9fb;
+  --color-border: #dfe3ea;
+  --color-border-strong: #c7cdd8;
+
+  /* Text */
+  --color-text: #1b2230;
+  --color-text-muted: #5b6577;
+  --color-text-subtle: #8a93a4;
+
+  /* Accent and semantic colors */
+  --color-accent: #1f4e8c;
+  --color-accent-soft: #e8eef8;
+  --color-up: #0f8a5f;
+  --color-down: #c8333b;
+  --color-warning: #b7791f;
+
+  /* Typography */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    sans-serif;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
+  --font-size-xs: 11px;
+  --font-size-sm: 12px;
+  --font-size-md: 13px;
+  --font-size-lg: 15px;
+
+  /* Spacing and shape */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+
+  /* Layout */
+  --header-height: 44px;
+  --statusbar-height: 26px;
+
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-md);
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  /* Tabular figures keep prices and quantities aligned in columns. */
+  font-variant-numeric: tabular-nums;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
