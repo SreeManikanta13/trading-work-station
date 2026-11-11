@@ -70,7 +70,8 @@ export class BinanceStreamClient implements MarketStreamApi {
   private reconcileScheduled = false;
   private sendQueue: string[] = [];
   private sendTimer: ReturnType<typeof setTimeout> | null = null;
-  private silenceTimer: ReturnType<typeof setTimeout> | null = null;
+  private silenceTimer: ReturnType<typeof setInterval> | null = null;
+  private lastMessageAt = 0;
   private nextRequestId = 1;
 
   /** Messages that could not be parsed or recognised. */
@@ -250,22 +251,30 @@ export class BinanceStreamClient implements MarketStreamApi {
     this.sendQueue = [];
     if (this.sendTimer !== null) clearTimeout(this.sendTimer);
     this.sendTimer = null;
-    if (this.silenceTimer !== null) clearTimeout(this.silenceTimer);
+    if (this.silenceTimer !== null) clearInterval(this.silenceTimer);
     this.silenceTimer = null;
   }
 
+  /**
+   * Checks periodically whether anything arrived recently. (Re-arming a timer on every message
+   * would cost a clearTimeout + setTimeout per message, hundreds per second when busy.)
+   */
   private armSilenceTimer(): void {
-    if (this.silenceTimer !== null) clearTimeout(this.silenceTimer);
-    this.silenceTimer = setTimeout(() => {
+    this.lastMessageAt = Date.now();
+    if (this.silenceTimer !== null) return;
+    const checkEvery = Math.max(250, Math.min(5000, this.options.silenceTimeoutMs / 4));
+    this.silenceTimer = setInterval(() => {
+      if (Date.now() - this.lastMessageAt < this.options.silenceTimeoutMs) return;
+      if (this.silenceTimer !== null) clearInterval(this.silenceTimer);
       this.silenceTimer = null;
       this.socket?.reconnect(4000, 'No data received');
-    }, this.options.silenceTimeoutMs);
+    }, checkEvery);
   }
 
   // ---------------------------------------------------------------- messages
 
   private readonly handleMessage = (event: MessageEvent): void => {
-    this.armSilenceTimer();
+    this.lastMessageAt = Date.now();
     let json: unknown;
     try {
       json = typeof event.data === 'string' ? JSON.parse(event.data) : undefined;

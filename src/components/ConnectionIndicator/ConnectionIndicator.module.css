@@ -19,3 +19,8 @@
 .indicator[data-status='reconnecting'] .dot {
   background: var(--color-warning);
 }
+
+.delayed {
+  color: var(--color-warning);
+  font-weight: 600;
+}

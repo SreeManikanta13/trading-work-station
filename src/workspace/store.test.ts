@@ -1,4 +1,4 @@
-import { STORAGE_KEY, initialWorkspaceData, selectActiveWorkspace, startCrossWindowSync, useWorkspaceStore } from './store';
+import { CORRUPT_BACKUP_KEY, STORAGE_KEY, initialWorkspaceData, selectActiveWorkspace, startCrossWindowSync, useWorkspaceStore } from './store';
 import { parseWorkspaceFile, serializeWorkspace } from './transfer';
 
 const store = () => useWorkspaceStore.getState();
@@ -144,5 +144,87 @@ describe('concurrent edits in two windows', () => {
     localStorage.setItem(STORAGE_KEY, '{"state":{"workspaces":"broken"}}');
     store().renameWorkspace('asia-open', 'Tokyo');
     expect(active().name).toBe('Tokyo');
+  });
+});
+
+describe('restoration safety', () => {
+  it('keeps a copy of unreadable saved data instead of silently discarding it', async () => {
+    const corrupt = { state: { workspaces: [{ id: 'x' }], activeWorkspaceId: 'x' }, version: 1 };
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(corrupt));
+    await useWorkspaceStore.persist.rehydrate();
+    expect(store().workspaces.map((w) => w.name)).toEqual(['Asia Open', 'Quiet Afternoon', 'News Event']);
+    expect(JSON.parse(localStorage.getItem(CORRUPT_BACKUP_KEY) ?? 'null')).toEqual(corrupt.state);
+  });
+
+  it('repairs layouts of restored workspaces', async () => {
+    const data = structuredClone(initialWorkspaceData());
+    const asia = data.workspaces[0];
+    if (asia) asia.layouts.lg = asia.layouts.lg.slice(1); // one panel lost its lg layout item
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ state: data, version: 1 }));
+    await useWorkspaceStore.persist.rehydrate();
+    expect(active().layouts.lg).toHaveLength(active().panels.length);
+  });
+
+  it('keeps working when localStorage refuses writes', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    });
+    expect(() => {
+      store().renameWorkspace('asia-open', 'Still works');
+    }).not.toThrow();
+    expect(active().name).toBe('Still works');
+    expect(error).toHaveBeenCalled();
+  });
+});
+
+describe('restoration safety — review fixes', () => {
+  it('backs up saved text that is not even valid JSON before it can be overwritten', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    localStorage.setItem(STORAGE_KEY, '{"state": {"workspaces": [ truncated');
+    await useWorkspaceStore.persist.rehydrate();
+    expect(localStorage.getItem(CORRUPT_BACKUP_KEY)).toBe('{"state": {"workspaces": [ truncated');
+    expect(active().name).toBe('Asia Open');
+    store().renameWorkspace('asia-open', 'After corruption'); // overwrites the main key…
+    expect(localStorage.getItem(CORRUPT_BACKUP_KEY)).toBe('{"state": {"workspaces": [ truncated'); // …backup kept
+  });
+
+  it('keeps unsaved edits across consecutive failed saves', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const realSetItem = Storage.prototype.setItem.bind(localStorage);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string, value: string) => {
+      if (key === STORAGE_KEY) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      realSetItem(key, value);
+    });
+
+    store().renameWorkspace('asia-open', 'Renamed while full');
+    const id = store().createWorkspace('Created while full');
+    store().setClusterSymbol(active().clusters[0]?.id ?? '', 'XRPUSDT');
+
+    expect(store().workspaces.find((w) => w.id === 'asia-open')?.name).toBe('Renamed while full');
+    expect(store().workspaces.some((w) => w.id === id)).toBe(true);
+    expect(active().id).toBe(id);
+    expect(active().clusters[0]?.symbol).toBe('XRPUSDT');
+  });
+
+  it('still uses a newer write from another window while this window cannot save', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const realSetItem = Storage.prototype.setItem.bind(localStorage);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string, value: string) => {
+      if (key === STORAGE_KEY) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      realSetItem(key, value);
+    });
+    store().renameWorkspace('asia-open', 'Unsaved here');
+
+    // Another window (with storage space) saves a newer state.
+    const other = structuredClone(initialWorkspaceData());
+    const quiet = other.workspaces.find((w) => w.id === 'quiet-afternoon');
+    if (quiet) quiet.name = 'Saved elsewhere';
+    realSetItem(STORAGE_KEY, JSON.stringify({ state: other, version: 1 }));
+
+    store().renameWorkspace('news-event', 'Next edit here');
+    expect(store().workspaces.find((w) => w.id === 'quiet-afternoon')?.name).toBe('Saved elsewhere');
+    expect(store().workspaces.find((w) => w.id === 'news-event')?.name).toBe('Next edit here');
   });
 });

@@ -11,6 +11,12 @@ if (!rootElement) {
 
 startCrossWindowSync();
 
+if (new URLSearchParams(window.location.search).has('diagnostics')) {
+  void import('./diagnostics').then(({ exposeDiagnostics }) => {
+    exposeDiagnostics();
+  });
+}
+
 createRoot(rootElement).render(
   <StrictMode>
     <App />

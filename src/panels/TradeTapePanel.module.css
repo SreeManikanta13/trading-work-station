@@ -2,3 +2,17 @@
 .stale {
   opacity: 0.5;
 }
+
+.tape {
+  table-layout: fixed;
+}
+
+.tape td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.container {
+  height: 100%;
+  overflow: auto;
+}

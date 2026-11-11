@@ -229,3 +229,30 @@ export function applyScreenLayouts(
   }
   return changed ? { ...ws, layouts: next } : ws;
 }
+
+// --------------------------------------------------------------- restoration
+
+/**
+ * Makes restored or imported layouts consistent with the panels: layout items without a panel
+ * are dropped, and panels missing from a breakpoint's layout are placed at the bottom of their
+ * screen with their default size (instead of react-grid-layout's 1×1 fallback).
+ * Returns the same object when nothing needed repairing.
+ */
+export function repairLayouts(ws: Workspace): Workspace {
+  const panelIds = new Set(ws.panels.map((p) => p.id));
+  let changed = false;
+  const layouts = { ...ws.layouts };
+  for (const bp of BREAKPOINTS) {
+    let items = ws.layouts[bp].filter((item) => panelIds.has(item.i));
+    if (items.length !== ws.layouts[bp].length) changed = true;
+    const present = new Set(items.map((item) => item.i));
+    for (const panel of ws.panels) {
+      if (present.has(panel.id)) continue;
+      const onScreen = new Set(panelsOnScreen(ws, panel.screenId).map((p) => p.id));
+      items = [...items, { i: panel.id, x: 0, y: bottomOf(items.filter((item) => onScreen.has(item.i))), ...sizeAt(panel.type, bp) }];
+      changed = true;
+    }
+    layouts[bp] = items;
+  }
+  return changed ? { ...ws, layouts } : ws;
+}
