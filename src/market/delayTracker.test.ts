@@ -36,3 +36,25 @@ describe('delayed data counts as stale', () => {
     expect(tradeTapeStatus({ status: 'live', trades: [], updatedAt: NOW }, open, NOW, 4200).state).toBe('stale');
   });
 });
+
+describe('DelayTracker — baseline window', () => {
+  it('ignores samples older than five minutes, even after a long gap', () => {
+    let now = 1_000_000;
+    const tracker = new DelayTracker(() => now);
+    tracker.observe(now - 50); // clock offset ~0
+    // Machine sleeps for 10 minutes; the clock offset changes by +2 s meanwhile (e.g. NTP correction).
+    now += 10 * 60_000;
+    tracker.observe(now - 2050);
+    // Only the new sample is in the window, so fresh events are not reported as delayed.
+    expect(tracker.delayMs).toBe(0);
+  });
+
+  it('keeps samples inside the window', () => {
+    let now = 1_000_000;
+    const tracker = new DelayTracker(() => now);
+    tracker.observe(now - 50);
+    now += 4 * 60_000;
+    tracker.observe(now - 2050);
+    expect(tracker.delayMs).toBe(2000);
+  });
+});

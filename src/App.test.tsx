@@ -6,9 +6,14 @@ import { setMarketData, type MarketDataSource } from './market/engine';
 import { useMarketDataStore } from './market/store';
 import type { PanelProps } from './panels/types';
 
+const chartRenders = vi.hoisted(() => new Map<string, number>());
+
 // Lightweight Charts draws on canvas, which jsdom doesn't implement.
 vi.mock('./panels/ChartPanel', () => ({
-  ChartPanel: ({ symbol }: PanelProps) => <div>chart {symbol}</div>,
+  ChartPanel: ({ symbol }: PanelProps) => {
+    chartRenders.set(symbol, (chartRenders.get(symbol) ?? 0) + 1);
+    return <div>chart {symbol}</div>;
+  },
 }));
 
 /** Symbols shown in the headers of all panels belonging to a cluster. */
@@ -205,5 +210,33 @@ describe('accessibility and menus', () => {
     expect(menu.parentElement).toBe(document.body);
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+});
+
+describe('rendering isolation', () => {
+  it('does not re-render panels of other clusters when one cluster changes symbol', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const altsBefore = chartRenders.get('SOLUSDT') ?? 0; // Alts cluster chart
+    const exchangeBefore = chartRenders.get('BNBUSDT') ?? 0; // Exchange cluster chart
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Majors symbol' }), 'ETHUSDT');
+
+    expect(screen.getByText('chart ETHUSDT')).toBeInTheDocument(); // the changed cluster re-rendered
+    expect(chartRenders.get('SOLUSDT')).toBe(altsBefore);
+    expect(chartRenders.get('BNBUSDT')).toBe(exchangeBefore);
+  });
+
+  it('still re-renders a panel menu when another cluster is renamed', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Rename Exchange' }));
+    const input = screen.getByRole('textbox', { name: 'Cluster name' });
+    await user.clear(input);
+    await user.type(input, 'Venue{Enter}');
+
+    const chart = screen.getByRole('region', { name: 'Chart – Alts' });
+    await user.click(within(chart).getByRole('button', { name: 'Chart options' }));
+    expect(screen.getByRole('menuitem', { name: 'Venue' })).toBeInTheDocument();
   });
 });

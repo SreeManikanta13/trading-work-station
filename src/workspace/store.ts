@@ -58,14 +58,7 @@ export const CORRUPT_BACKUP_KEY = `${STORAGE_KEY}:unreadable-backup`;
 function mergePersisted(persisted: unknown, current: WorkspaceStore): WorkspaceStore {
   const result = PersistedSchema.safeParse(persisted);
   if (!result.success) {
-    if (persisted !== undefined && persisted !== null) {
-      try {
-        localStorage.setItem(CORRUPT_BACKUP_KEY, JSON.stringify(persisted));
-      } catch {
-        // Storage unavailable or full: nothing more we can do.
-      }
-      console.warn('Saved workspaces could not be read; using defaults. A copy was kept in localStorage.');
-    }
+    if (persisted !== undefined && persisted !== null) backupUnreadable(JSON.stringify(persisted));
     return current;
   }
   const workspaces = result.data.workspaces.map(model.repairLayouts);
@@ -83,6 +76,23 @@ function mergePersisted(persisted: unknown, current: WorkspaceStore): WorkspaceS
  */
 let lastSeenRaw: string | null = null;
 let lastSeenData: WorkspaceData | null = null;
+/**
+ * Set while this window has changes that could not be saved (e.g. storage quota exceeded): the
+ * stored value at the time of the failed write. While storage still holds exactly that value it is
+ * older than this window's state and must not be used as the base for the next change; as soon
+ * as another window writes something newer, that newer value is used again.
+ */
+let unsavedOver: { raw: string | null } | null = null;
+
+/** Keeps a copy of saved data that could not be read, so it is never silently overwritten. */
+function backupUnreadable(raw: string): void {
+  try {
+    if (localStorage.getItem(CORRUPT_BACKUP_KEY) !== raw) localStorage.setItem(CORRUPT_BACKUP_KEY, raw);
+  } catch {
+    // Storage unavailable or full: nothing more we can do.
+  }
+  console.warn('Saved workspaces could not be read; using defaults. A copy was kept in localStorage.');
+}
 
 function rememberWrite(raw: string, data: WorkspaceData): void {
   lastSeenRaw = raw;
@@ -97,6 +107,7 @@ function readLatestPersisted(): WorkspaceData | null {
   } catch {
     return null;
   }
+  if (raw === unsavedOver?.raw) return null; // older than our unsaved changes
   if (raw === null) return null;
   if (raw === lastSeenRaw) return lastSeenData;
   let parsed: WorkspaceData | null = null;
@@ -113,6 +124,7 @@ function readLatestPersisted(): WorkspaceData | null {
   } catch {
     parsed = null;
   }
+  if (parsed === null) backupUnreadable(raw);
   lastSeenRaw = raw;
   lastSeenData = parsed;
   return parsed;
@@ -120,16 +132,37 @@ function readLatestPersisted(): WorkspaceData | null {
 
 const workspaceStorage: PersistStorage<WorkspaceData> = {
   getItem: (name) => {
-    const raw = localStorage.getItem(name);
-    return raw === null ? null : (JSON.parse(raw) as StorageValue<WorkspaceData>);
+    let raw: string | null;
+    try {
+      raw = localStorage.getItem(name);
+    } catch {
+      return null;
+    }
+    if (raw === null) return null;
+    try {
+      return JSON.parse(raw) as StorageValue<WorkspaceData>;
+    } catch {
+      // Not even valid JSON: keep the original text before anything can overwrite it.
+      backupUnreadable(raw);
+      return null;
+    }
   },
   setItem: (name, value) => {
     const raw = JSON.stringify(value);
     try {
       localStorage.setItem(name, raw);
       rememberWrite(raw, value.state);
+      unsavedOver = null;
     } catch (error) {
-      // Quota exceeded or storage disabled: keep working in memory rather than breaking the UI.
+      // Quota exceeded or storage disabled: keep working in memory rather than breaking the UI,
+      // and remember which stored value is now older than this window's state.
+      let current: string | null;
+      try {
+        current = localStorage.getItem(name);
+      } catch {
+        current = null;
+      }
+      unsavedOver = { raw: current };
       console.error('Could not save workspaces to localStorage', error);
     }
   },

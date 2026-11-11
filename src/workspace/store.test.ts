@@ -178,3 +178,53 @@ describe('restoration safety', () => {
     expect(error).toHaveBeenCalled();
   });
 });
+
+describe('restoration safety — review fixes', () => {
+  it('backs up saved text that is not even valid JSON before it can be overwritten', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    localStorage.setItem(STORAGE_KEY, '{"state": {"workspaces": [ truncated');
+    await useWorkspaceStore.persist.rehydrate();
+    expect(localStorage.getItem(CORRUPT_BACKUP_KEY)).toBe('{"state": {"workspaces": [ truncated');
+    expect(active().name).toBe('Asia Open');
+    store().renameWorkspace('asia-open', 'After corruption'); // overwrites the main key…
+    expect(localStorage.getItem(CORRUPT_BACKUP_KEY)).toBe('{"state": {"workspaces": [ truncated'); // …backup kept
+  });
+
+  it('keeps unsaved edits across consecutive failed saves', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const realSetItem = Storage.prototype.setItem.bind(localStorage);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string, value: string) => {
+      if (key === STORAGE_KEY) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      realSetItem(key, value);
+    });
+
+    store().renameWorkspace('asia-open', 'Renamed while full');
+    const id = store().createWorkspace('Created while full');
+    store().setClusterSymbol(active().clusters[0]?.id ?? '', 'XRPUSDT');
+
+    expect(store().workspaces.find((w) => w.id === 'asia-open')?.name).toBe('Renamed while full');
+    expect(store().workspaces.some((w) => w.id === id)).toBe(true);
+    expect(active().id).toBe(id);
+    expect(active().clusters[0]?.symbol).toBe('XRPUSDT');
+  });
+
+  it('still uses a newer write from another window while this window cannot save', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const realSetItem = Storage.prototype.setItem.bind(localStorage);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string, value: string) => {
+      if (key === STORAGE_KEY) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      realSetItem(key, value);
+    });
+    store().renameWorkspace('asia-open', 'Unsaved here');
+
+    // Another window (with storage space) saves a newer state.
+    const other = structuredClone(initialWorkspaceData());
+    const quiet = other.workspaces.find((w) => w.id === 'quiet-afternoon');
+    if (quiet) quiet.name = 'Saved elsewhere';
+    realSetItem(STORAGE_KEY, JSON.stringify({ state: other, version: 1 }));
+
+    store().renameWorkspace('news-event', 'Next edit here');
+    expect(store().workspaces.find((w) => w.id === 'quiet-afternoon')?.name).toBe('Saved elsewhere');
+    expect(store().workspaces.find((w) => w.id === 'news-event')?.name).toBe('Next edit here');
+  });
+});

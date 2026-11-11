@@ -6,6 +6,9 @@
  *
  * Options: --scenario=busy|stress30  --cpu=<throttle factor>  --seconds=<measure window>
  *          --trades=<aggTrades/s per symbol>  --url=<app url>  --no-reliability
+ *
+ * Exits with status 1 if any correctness or reliability check fails (order book integrity,
+ * resyncs, page errors, workspace/reconnect/delay checks). Performance numbers never fail the run.
  */
 import { chromium } from 'playwright';
 import { Simulator } from './simulator.mjs';
@@ -246,5 +249,38 @@ if (RELIABILITY) {
 metrics.pageErrors = pageErrors;
 sim.stop();
 await browser.close();
+
+// Correctness and reliability are pass/fail; performance metrics are informational only.
+const failures = [];
+for (const r of metrics.integrity) {
+  if (r.mismatches > 0) failures.push(`order book ${r.symbol}: ${r.mismatches} rendered levels differ from the simulator`);
+}
+for (const [symbol, n] of Object.entries(metrics.depthSnapshotRequests)) {
+  if (n !== 1) failures.push(`order book ${symbol}: ${n} snapshot requests during the run (expected 1; more means a gap or resync)`);
+}
+if (pageErrors.length > 0) failures.push(`${pageErrors.length} page error(s): ${pageErrors.slice(0, 3).join(' | ')}`);
+const rel = metrics.reliability;
+if (rel) {
+  if (!rel.switchToAlt.feedsMatchWorkspace) failures.push('workspace switch: running feeds do not match the alt workspace');
+  if (!rel.switchBack.feedsMatchWorkspace) failures.push('workspace switch back: running feeds do not match the main workspace');
+  for (const [check, ok] of Object.entries(rel.removePanels)) if (!ok) failures.push(`panel removal: ${check} failed`);
+  if (!rel.reloadRestoresWorkspace) failures.push('reload did not restore the workspace exactly');
+  if (!rel.reconnect.badgesDuringDrop.every((s) => s === 'reconnecting')) failures.push(`reconnect: books showed ${rel.reconnect.badgesDuringDrop.join(', ')} during the drop (expected reconnecting)`);
+  for (const r of rel.reconnect.integrityAfter) {
+    const snapshots = rel.reconnect.newSnapshots[r.symbol] ?? 0;
+    if (snapshots !== 1) failures.push(`reconnect: ${r.symbol} made ${snapshots} snapshot requests (expected 1)`);
+    if (r.mismatches > 0) failures.push(`reconnect: ${r.symbol} has ${r.mismatches} mismatched levels after resync`);
+  }
+  const d = rel.delayedData;
+  if (d.badgesWhileDelayed.join() !== 'stale' || !d.statusBarShowsDelay) failures.push(`delayed data not flagged (badges: ${d.badgesWhileDelayed.join(', ')}, status bar delay shown: ${d.statusBarShowsDelay})`);
+  if (d.badgesAfterRecovery.join() !== 'live') failures.push(`delayed data did not recover (badges: ${d.badgesAfterRecovery.join(', ')})`);
+}
+metrics.failures = failures;
+
 console.log(JSON.stringify(metrics, null, 2));
+if (failures.length > 0) {
+  console.error(`\nFAILED (${failures.length}):\n${failures.map((f) => `  - ${f}`).join('\n')}`);
+  process.exit(1);
+}
+console.error('\nAll correctness and reliability checks passed.');
 process.exit(0);

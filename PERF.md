@@ -76,6 +76,12 @@ node perf/profile.mjs --seconds=15 --cpu=4 --url=http://localhost:4174/
 The page is opened with `?diagnostics`, which exposes the stores and per-component render counters
 on `window`. Nothing is exposed without that flag.
 
+`npm run perf` **exits with status 1** if any correctness or reliability check fails: an order book
+level differing from the simulator, more than one snapshot per book (a gap or resync), page
+errors, or any workspace, reconnect or delayed-data check. Performance numbers are informational
+and never fail the run. This was verified by injecting a fault into a copy of the simulator: the
+run failed and named each affected book.
+
 ### What `npm run perf` measures
 
 After all order books are live and a 5 s warm-up, over the measurement window:

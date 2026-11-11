@@ -87,6 +87,29 @@ interface GridPanelProps {
 }
 
 /**
+ * `clusters` and `screens` are only used for this panel's menu (names, colours, ids). Editing
+ * another cluster (e.g. its symbol) creates new arrays, so they are compared by the fields the
+ * menu shows; otherwise every panel would re-render whenever any cluster changed.
+ */
+function samePanelProps(prev: GridPanelProps, next: GridPanelProps): boolean {
+  return (
+    prev.panel === next.panel &&
+    prev.cluster === next.cluster &&
+    prev.screenId === next.screenId &&
+    prev.clusters.length === next.clusters.length &&
+    prev.clusters.every((c, i) => {
+      const n = next.clusters[i];
+      return c.id === n?.id && c.name === n.name && c.color === n.color;
+    }) &&
+    prev.screens.length === next.screens.length &&
+    prev.screens.every((s, i) => {
+      const n = next.screens[i];
+      return s.id === n?.id && s.name === n.name;
+    })
+  );
+}
+
+/**
  * Memoised and given only what it uses: a layout change (drag/resize) or an edit to another
  * cluster does not re-render this panel's frame or body.
  */
@@ -128,4 +151,4 @@ const GridPanel = memo(function GridPanel({ panel, cluster, clusters, screens, s
       <Body symbol={cluster.symbol} onSymbolSelect={selectSymbol} />
     </PanelFrame>
   );
-});
+}, samePanelProps);
