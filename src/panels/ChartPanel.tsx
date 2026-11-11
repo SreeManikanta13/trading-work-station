@@ -10,15 +10,12 @@ import {
   type ISeriesApi,
   type UTCTimestamp,
 } from 'lightweight-charts';
-import { getCandle, getCandles } from '../market/mockMarket';
-import { getSymbolInfo } from '../market/symbols';
-import { useMarketTime } from '../market/useMarketTime';
+import { PanelMessage } from '../components/PanelMessage/PanelMessage';
+import { useCandles, usePrecision } from '../market/hooks';
 import type { Candle } from '../market/types';
 import type { PanelProps } from './types';
 import styles from './ChartPanel.module.css';
 
-const INTERVAL_SEC = 60;
-const HISTORY = 300;
 const UP = '#0f8a5f';
 const DOWN = '#c8333b';
 
@@ -26,6 +23,13 @@ interface ChartHandles {
   chart: IChartApi;
   candles: ISeriesApi<'Candlestick'>;
   volume: ISeriesApi<'Histogram'>;
+}
+
+/** What has been drawn, so the next update knows whether to replace or extend the series. */
+interface Rendered {
+  symbol: string;
+  historyVersion: number;
+  lastTime: number;
 }
 
 function toCandleData(c: Candle): CandlestickData<UTCTimestamp> {
@@ -39,7 +43,10 @@ function toVolumeData(c: Candle): HistogramData<UTCTimestamp> {
 export function ChartPanel({ symbol }: PanelProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const handlesRef = useRef<ChartHandles | null>(null);
-  const now = useMarketTime();
+  const renderedRef = useRef<Rendered | null>(null);
+  const series = useCandles(symbol);
+  const { priceDecimals } = usePrecision(symbol);
+  const hasData = (series?.candles.length ?? 0) > 0;
 
   // Create the chart once; autoSize follows the panel as it is resized.
   useEffect(() => {
@@ -47,11 +54,7 @@ export function ChartPanel({ symbol }: PanelProps) {
     if (!container) return;
     const chart = createChart(container, {
       autoSize: true,
-      layout: {
-        background: { type: ColorType.Solid, color: '#ffffff' },
-        textColor: '#5b6577',
-        fontSize: 11,
-      },
+      layout: { background: { type: ColorType.Solid, color: '#ffffff' }, textColor: '#5b6577', fontSize: 11 },
       grid: { vertLines: { color: '#f0f2f5' }, horzLines: { color: '#f0f2f5' } },
       rightPriceScale: { borderColor: '#dfe3ea' },
       timeScale: { borderColor: '#dfe3ea', timeVisible: true, secondsVisible: false },
@@ -68,33 +71,51 @@ export function ChartPanel({ symbol }: PanelProps) {
     handlesRef.current = { chart, candles, volume };
     return () => {
       handlesRef.current = null;
+      renderedRef.current = null;
       chart.remove();
     };
   }, []);
 
-  // Load full history when the symbol changes.
   useEffect(() => {
-    const handles = handlesRef.current;
-    if (!handles) return;
-    const { priceDecimals } = getSymbolInfo(symbol);
-    handles.candles.applyOptions({
+    handlesRef.current?.candles.applyOptions({
       priceFormat: { type: 'price', precision: priceDecimals, minMove: 1 / 10 ** priceDecimals },
     });
-    const history = getCandles(symbol, Date.now(), HISTORY, INTERVAL_SEC);
-    handles.candles.setData(history.map(toCandleData));
-    handles.volume.setData(history.map(toVolumeData));
-    handles.chart.timeScale().scrollToRealTime();
-  }, [symbol]);
+  }, [priceDecimals]);
 
-  // Update the forming candle on every tick.
+  // Full setData when the symbol or history changes; otherwise only update the newest candles.
   useEffect(() => {
     const handles = handlesRef.current;
-    if (!handles) return;
-    const openSec = Math.floor(now / 1000 / INTERVAL_SEC) * INTERVAL_SEC;
-    const candle = getCandle(symbol, openSec, INTERVAL_SEC, now);
-    handles.candles.update(toCandleData(candle));
-    handles.volume.update(toVolumeData(candle));
-  }, [symbol, now]);
+    if (!handles || !series || series.candles.length === 0) return;
+    const rendered = renderedRef.current;
+    const last = series.candles[series.candles.length - 1];
+    if (!last) return;
 
-  return <div ref={containerRef} className={styles.chart} aria-label={`${symbol} 1m candlestick chart`} role="img" />;
+    if (rendered?.symbol !== symbol || rendered.historyVersion !== series.historyVersion) {
+      handles.candles.setData(series.candles.map(toCandleData));
+      handles.volume.setData(series.candles.map(toVolumeData));
+      if (rendered?.symbol !== symbol) handles.chart.timeScale().scrollToRealTime();
+    } else {
+      // Updates are published in batches, so a closing candle and the next one can arrive together.
+      for (const candle of series.candles.filter((c) => c.time >= rendered.lastTime)) {
+        handles.candles.update(toCandleData(candle));
+        handles.volume.update(toVolumeData(candle));
+      }
+    }
+    renderedRef.current = { symbol, historyVersion: series.historyVersion, lastTime: last.time };
+  }, [series, symbol]);
+
+  return (
+    <div className={styles.wrapper}>
+      <div ref={containerRef} className={styles.chart} aria-label={`${symbol} 1m candlestick chart`} role="img" />
+      {!hasData && (
+        <div className={styles.overlay}>
+          {series?.status === 'error' ? (
+            <PanelMessage tone="error" title="Chart data unavailable" detail="Retrying…" />
+          ) : (
+            <PanelMessage title="Loading candles…" />
+          )}
+        </div>
+      )}
+    </div>
+  );
 }

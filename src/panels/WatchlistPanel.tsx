@@ -1,15 +1,13 @@
-import { useMemo } from 'react';
-import { getTicker } from '../market/mockMarket';
-import { SYMBOLS } from '../market/symbols';
-import { formatCompact, formatDecimal, formatPercent } from '../market/format';
-import { useMarketTime } from '../market/useMarketTime';
+import { SYMBOL_NAMES } from '../market/symbols';
+import { formatCompact, formatFixed, formatPercent } from '../market/format';
+import { usePrecision, useTickers } from '../market/hooks';
+import type { Ticker } from '../market/types';
 import type { PanelProps } from './types';
 import table from './table.module.css';
 import styles from './WatchlistPanel.module.css';
 
 export function WatchlistPanel({ symbol, onSymbolSelect }: PanelProps) {
-  const now = useMarketTime();
-  const tickers = useMemo(() => SYMBOLS.map((info) => getTicker(info.symbol, now)), [now]);
+  const tickers = useTickers(SYMBOL_NAMES);
 
   return (
     <table className={table.table}>
@@ -22,30 +20,48 @@ export function WatchlistPanel({ symbol, onSymbolSelect }: PanelProps) {
         </tr>
       </thead>
       <tbody>
-        {tickers.map((ticker) => {
-          const selected = ticker.symbol === symbol;
-          const direction = ticker.changePercent.startsWith('-') ? table.down : table.up;
-          return (
-            <tr
-              key={ticker.symbol}
-              className={`${styles.row} ${selected ? styles.selected : ''}`}
-              aria-selected={selected}
-              tabIndex={0}
-              onClick={() => {
-                onSymbolSelect(ticker.symbol);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') onSymbolSelect(ticker.symbol);
-              }}
-            >
-              <td className={styles.symbol}>{ticker.symbol}</td>
-              <td className={table.num}>{formatDecimal(ticker.lastPrice)}</td>
-              <td className={`${table.num} ${direction}`}>{formatPercent(ticker.changePercent)}</td>
-              <td className={`${table.num} ${table.muted}`}>{formatCompact(ticker.quoteVolume)}</td>
-            </tr>
-          );
-        })}
+        {SYMBOL_NAMES.map((name) => (
+          <WatchlistRow
+            key={name}
+            symbol={name}
+            ticker={tickers[name]}
+            selected={name === symbol}
+            onSelect={() => {
+              onSymbolSelect(name);
+            }}
+          />
+        ))}
       </tbody>
     </table>
+  );
+}
+
+interface WatchlistRowProps {
+  symbol: string;
+  ticker: Ticker | undefined;
+  selected: boolean;
+  onSelect: () => void;
+}
+
+function WatchlistRow({ symbol, ticker, selected, onSelect }: WatchlistRowProps) {
+  const { priceDecimals } = usePrecision(symbol);
+  const direction = ticker?.changePercent.startsWith('-') ? table.down : table.up;
+  return (
+    <tr
+      className={`${styles.row} ${selected ? styles.selected : ''}`}
+      aria-selected={selected}
+      tabIndex={0}
+      onClick={onSelect}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') onSelect();
+      }}
+    >
+      <td className={styles.symbol}>{symbol}</td>
+      <td className={table.num}>{ticker ? formatFixed(ticker.lastPrice, priceDecimals) : '—'}</td>
+      <td className={`${table.num} ${ticker ? direction : table.muted}`}>
+        {ticker ? formatPercent(formatFixed(ticker.changePercent, 2)) : '—'}
+      </td>
+      <td className={`${table.num} ${table.muted}`}>{ticker ? formatCompact(ticker.quoteVolume) : '—'}</td>
+    </tr>
   );
 }

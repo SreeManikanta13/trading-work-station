@@ -1,14 +1,3 @@
-.mockBadge {
-  padding: 1px 6px;
-  border-radius: 3px;
-  background: #fdf4e3;
-  color: var(--color-warning);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  font-size: 10px;
-}
-
 .missingScreen {
   height: 100%;
   display: flex;

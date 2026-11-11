@@ -1,3 +1,5 @@
+import Decimal from 'decimal.js-light';
+
 /** Adds thousands separators to a decimal string without converting it to a float. */
 export function formatDecimal(value: string): string {
   const negative = value.startsWith('-');
@@ -28,4 +30,13 @@ export function formatPercent(value: string): string {
 
 export function formatTime(epochMs: number): string {
   return new Date(epochMs).toISOString().slice(11, 19);
+}
+
+/** Rounds a decimal string to `decimals` places and adds thousands separators. */
+export function formatFixed(value: string, decimals: number): string {
+  try {
+    return formatDecimal(new Decimal(value).toFixed(decimals));
+  } catch {
+    return '—';
+  }
 }

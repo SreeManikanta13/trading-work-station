@@ -1,8 +1,8 @@
 # Market Workstation
 
-A browser-based market monitoring workstation. Frontend-only: there is no backend, and the app talks directly to public market data APIs from the browser.
+A browser-based market monitoring workstation. Frontend-only: there is no backend; the browser talks directly to Binance's public market-data endpoints. It is market-data-only: there is no order placement, account access or anything that needs API keys.
 
-> Status: workstation UI with **mock market data**. No exchange connection yet.
+> Live **Binance Spot public market data** (no API keys, no trading). See [Market data](#market-data-binance-spot).
 
 ## Requirements
 
@@ -61,7 +61,12 @@ Workspaces are saved to `localStorage` on every change and restored on load. Oth
 src/
   App.tsx                 Shell wiring: toolbar, cluster bar, grid for this window's screen
   components/             Generic UI (AppShell, DropdownMenu, RenameInput, SymbolSelect)
-  market/                 Mock market data (deterministic), symbols, formatting, shared clock
+  market/
+    binance/              Binance endpoints, Zod schemas, REST client (Axios), stream client (WebSocket)
+    feeds/                One feed per data type and symbol: ticker, depth, trades, klines
+    orderBook.ts          Order book snapshot + diff-depth synchronisation (pure, no I/O)
+    engine.ts             Reference-counted feeds, throttled publishing to the store
+    store.ts, hooks.ts    Zustand store read by the UI; hooks that register interest in data
   panels/                 Panel frame and the four panel bodies; registry maps type → component
   workspace/
     schema.ts             Zod schemas: the source of truth for workspace types and validation
@@ -84,9 +89,148 @@ Tests sit next to the code they cover as `*.test.ts(x)`.
 - **External data**: validate API responses and imported files with Zod at the boundary, so the rest of the app works with trusted, typed data.
 - **TypeScript**: strict mode with `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`. `any` is a lint error.
 
+## Market data (Binance Spot)
+
+All data comes from Binance's **production** public market-data API. There is no testnet, no
+simulated data and no API key. Reference: the official
+[Binance Spot API docs](https://github.com/binance/binance-spot-api-docs)
+(`rest-api.md`, `web-socket-streams.md`, `faqs/market_data_only.md`).
+
+### Hosts
+
+| Kind | Primary | Fallback |
+| --- | --- | --- |
+| REST | `https://data-api.binance.vision` | `https://api.binance.com` |
+| WebSocket | `wss://stream.binance.com:9443` | `wss://data-stream.binance.vision:443` |
+
+- **REST** uses `data-api.binance.vision`, the documented host for public market data only. Every
+  endpoint below is on its supported list. On a network error, timeout or 5xx the request is
+  retried once on `api.binance.com`. 4xx errors are not retried.
+- **WebSocket** uses the normal host `stream.binance.com:9443`. After two consecutive failed
+  connection attempts the client switches to the documented market-data-only host
+  `data-stream.binance.vision`, and alternates between them if failures continue.
+
+Both REST hosts send `Access-Control-Allow-Origin: *`, so the browser can call them directly.
+Binance restricts some regions: `api.binance.com` answers HTTP 451 in those regions, which is one
+more reason to use `data-api.binance.vision` as the primary REST host.
+
+### What we use
+
+| Endpoint / stream | Weight | Used for |
+| --- | --- | --- |
+| `GET /api/v3/exchangeInfo?symbols=[…]` | 20 | Tick size and step size per symbol, used to format prices and quantities. Fetched once. |
+| `GET /api/v3/ticker/24hr?symbols=[…]` | 2 (≤ 20 symbols) | First watchlist values, batched into one request, before the stream's first tick. |
+| `GET /api/v3/depth?symbol=X&limit=1000` | 50 | Order book snapshot for synchronisation. |
+| `GET /api/v3/aggTrades?symbol=X&limit=100` | 4 | Fills the trade tape on start and after a reconnect. |
+| `GET /api/v3/klines?symbol=X&interval=1m&limit=500` | 2 | Chart history on start and after a reconnect. |
+| `<symbol>@ticker` (1000 ms) | – | Watchlist: last price, 24h change %, 24h quote volume. |
+| `<symbol>@depth@100ms` | – | Diff-depth events that keep the local order book current. |
+| `<symbol>@aggTrade` (real time) | – | Trade tape: price, quantity, aggressor side (`m` = buyer is maker → sell aggressor). |
+| `<symbol>@kline_1m` (2000 ms) | – | Live updates of the forming 1-minute candle. |
+
+All streams share **one combined-stream connection** (`/stream?streams=a/b/c`), whose messages
+arrive as `{"stream": …, "data": …}`.
+
+### Why these streams
+
+- **Individual `@ticker` streams.** We only receive the symbols on the watchlist (10 streams) instead of
+  every symbol on the exchange. The all-market `!miniTicker@arr` pushes every changed symbol each
+  second, which is thousands of entries we would discard. The full all-market ticker
+  (`!ticker@arr`) no longer appears in the stream documentation. `@ticker` also carries the 24h
+  change percent and quote volume directly.
+- **Diff-depth (`@depth@100ms`) rather than partial-depth (`@depth20`).** Partial-depth streams send
+  only the top 5/10/20 levels and carry no sequence information. Diff-depth with a REST snapshot gives a full
+  local book whose consistency we can check: every event's `U`/`u` update ids show whether
+  anything was missed. The 100 ms variant keeps the book responsive. Data is published to the UI
+  four times a second anyway.
+- **`@aggTrade` rather than `@trade`.** One message per taker order at a price, instead of one per
+  individual fill. This is what a trade tape should show, with far fewer messages for busy symbols.
+- **`@kline_1m`.** It matches the chart's interval and pushes the forming candle every 2 s. A `1s` interval
+  would be much noisier for a monitoring chart, and longer intervals hide intraday detail.
+
+### Order book synchronisation
+
+This follows Binance's "How to manage a local order book correctly" procedure
+(`src/market/orderBook.ts`, `src/market/feeds/depthFeed.ts`):
+
+1. Subscribe to `<symbol>@depth@100ms` and **buffer** every event.
+2. When the first event is buffered, fetch `GET /api/v3/depth?limit=1000`.
+3. If the snapshot's `lastUpdateId` is **older than the first buffered event's `U`**, it is stale:
+   fetch again after a short delay (250 ms, backing off to 5 s).
+4. Drop buffered events with `u <= lastUpdateId`, load the snapshot, then apply the remaining
+   buffered events in order. After that, apply live events as they arrive.
+5. For each event:
+   - `u <= local update id` → ignore (old or duplicate).
+   - `U > local update id + 1` → **gap**: discard the book, keep buffering from this event and go
+     back to step 2.
+   - Otherwise set each price level to its new quantity, delete it when the quantity is `0`, and set the local
+     update id to `u`.
+
+**A book is only shown while it is synchronised.** During buffering, resynchronisation or a
+failed snapshot, the panel shows "Synchronising order book…" (or the error and retry time), never
+the old levels. If the connection drops, every book is discarded immediately, because events may
+have been missed. Snapshot responses from an abandoned attempt are ignored. The buffer is capped
+at 2000 events (oldest dropped; a too-old snapshot is then detected as stale), and each side is
+capped at 5000 levels.
+
+### Subscriptions
+
+- Panels register interest through hooks (`useOrderBook(symbol)` and so on). The engine keeps **one
+  feed per data type and symbol**, reference counted, so two panels on the same symbol share one
+  stream and one snapshot.
+- The watchlist subscribes to the tickers of its symbols. A cluster's symbol only drives streams for
+  the panel types it actually has on the screen this window shows. A window that shows no order
+  book subscribes to no depth stream.
+- When a cluster changes symbol, its panels release the old symbol and watch the new one. A feed is
+  stopped (and its data removed from the store) 3 s after its last watcher leaves, so quickly switching back
+  doesn't resubscribe.
+- The stream client reconciles the wanted streams with what the server has. Changes made in the same
+  tick go out as one `UNSUBSCRIBE` and one `SUBSCRIBE`, at most one control message every 250 ms.
+  The connection is closed when nothing is needed.
+- Each browser window (screen) has its own connection and subscribes only to what it displays.
+
+### Reconnects
+
+- `reconnecting-websocket` reconnects with exponential backoff: 1 s, 2 s, 4 s … up to 30 s, plus up
+  to 1 s of random jitter. The backoff resets once a connection has stayed up for 5 s.
+- The reconnect URL always contains the **current** set of streams, so subscriptions changed while
+  offline are applied and nothing needs resubscribing by message.
+- The client also reconnects on a `serverShutdown` event, and if no message has arrived for 60 s.
+- On disconnect, order books are discarded and resynchronised from new events and a new snapshot.
+  The trade tape and chart are marked stale (the tape is dimmed) and refilled from REST after reconnecting.
+- REST failures retry with exponential backoff and jitter (1 s → 30 s). HTTP 429/418 pause **all** REST
+  calls for the `Retry-After` period, because Binance's limits are per IP.
+- Malformed messages and payloads that fail schema validation are dropped and counted. A failing
+  handler never affects others.
+
+### Binance limits that shape the implementation
+
+| Limit | Effect here |
+| --- | --- |
+| 5 incoming messages/s per connection (pings, pongs and control messages) | Control messages are batched and spaced ≥ 250 ms apart. Subscriptions ride in the connect URL. |
+| 1024 streams per connection | Typical use is 10 tickers + up to 3 streams per cluster symbol. |
+| 300 connections per 5 minutes per IP | Backoff with jitter, and one connection per window. |
+| A connection lasts at most 24 h; server pings every 20 s and expects a pong within 1 min | Handled by reconnecting. Browsers answer pings automatically. |
+| REST: 6000 request weight per minute per IP | A cluster symbol costs ~56 weight to start (depth 50 + trades 4 + klines 2). Snapshots are only re-fetched on gaps or reconnects. |
+| HTTP 429 / 418 with `Retry-After` | Global REST cool-down; repeated violations escalate to IP bans. |
+
+### Known limitations
+
+- The order book is built from a 1000-level snapshot. Levels outside it are unknown until they change
+  (Binance notes this). The panel shows the best 25 levels per side.
+- The UI is updated at most every 250 ms. Tickers refresh every 1 s, and the forming candle every 2 s.
+- 24h figures are a rolling 24-hour window, not the UTC day. Times are shown in UTC.
+- After a long disconnect, only the last 100 aggregate trades are backfilled, so the tape can have a gap.
+- The watchlist is a fixed list of 10 USDT pairs. The fallback precision is replaced by exchangeInfo values once loaded.
+- Binance restricts access from some jurisdictions; where the hosts are blocked, no data is shown.
+- Live WebSocket behaviour was not verified in the development container used to build this
+  (its proxy does not allow WebSocket connections). REST was verified against production. The
+  stream and synchronisation logic is covered by unit tests with Binance-format payloads.
+
 ## Manual testing
 
-Run `npm run dev` and open http://localhost:5173. Mock prices tick every second.
+
+Run `npm run dev` and open http://localhost:5173. The status bar shows the connection (*Live · stream.binance.com · N streams*).
 
 | What | How |
 | --- | --- |
@@ -99,5 +243,8 @@ Run `npm run dev` and open http://localhost:5173. Mock prices tick every second.
 | Persistence | Change anything, reload the page: it is restored. |
 | Multiple monitors | Switch to *News Event*, click ⧉ and open *Secondary* in a new window. Change the *Correlated* cluster's symbol in either window and watch both update. Switching workspace in one window switches all windows. |
 | Export / import | **⋮ → Export as JSON** downloads the workspace. **⋮ → Import from JSON…** loads it as a new workspace (fresh ids, so importing twice is fine). Invalid files show an error. |
+| Live data | The watchlist, charts and trade tape fill with Binance data within a few seconds; order books show *Synchronising…* briefly, then live levels. |
+| Subscriptions | Open DevTools → Network → WS → the stream connection → Messages. Change a cluster's symbol: one `UNSUBSCRIBE` and one `SUBSCRIBE` frame appear. Two panels on the same symbol produce one subscription. |
+| Reconnect | Disconnect the machine's network (e.g. turn Wi‑Fi off) for 10–20 s, then reconnect. The status bar shows *Reconnecting* (immediately, or within 60 s via the silence watchdog), order books show *Synchronising…*, then everything recovers. DevTools' *Offline* mode does not reliably close an open WebSocket, so it is not a good test. |
 
 To start over, use **⋮ → Restore default workspaces**, or clear the site's localStorage.

@@ -2,6 +2,8 @@ import { render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { App } from './App';
 import { initialWorkspaceData, useWorkspaceStore } from './workspace/store';
+import { setMarketData, type MarketDataSource } from './market/engine';
+import { useMarketDataStore } from './market/store';
 import type { PanelProps } from './panels/types';
 
 // Lightweight Charts draws on canvas, which jsdom doesn't implement.
@@ -30,7 +32,6 @@ describe('App', () => {
     const clusterBar = screen.getByRole('toolbar', { name: 'Clusters' });
     expect(within(clusterBar).getByText('Majors')).toBeInTheDocument();
     expect(panelSymbols('Majors')).toEqual(['BTCUSDT', 'BTCUSDT', 'BTCUSDT', 'BTCUSDT']);
-    expect(screen.getByRole('table', { name: 'BTCUSDT order book' })).toBeInTheDocument();
   });
 
   it('changing a cluster symbol updates all its panels and no other cluster', async () => {
@@ -126,5 +127,55 @@ describe('App', () => {
     await user.upload(screen.getByTestId('workspace-import-input'), file);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Not a valid workspace file');
+  });
+
+  it('shows the order book only when it is synchronised', () => {
+    const { rerender } = render(<App />);
+    const book = screen.getByRole('region', { name: 'Order Book – Majors' });
+    expect(within(book).getByText('Synchronising order book…')).toBeInTheDocument();
+
+    useMarketDataStore.setState({
+      orderBooks: {
+        BTCUSDT: {
+          status: 'live',
+          bids: [{ price: '73900.01', quantity: '1.5' }],
+          asks: [{ price: '73900.02', quantity: '0.25' }],
+          lastUpdateId: 10,
+          message: null,
+        },
+      },
+    });
+    rerender(<App />);
+    expect(within(book).getByRole('table', { name: 'BTCUSDT order book' })).toBeInTheDocument();
+    expect(within(book).getByText('73,900.01')).toBeInTheDocument();
+    expect(within(book).getByText('0.01')).toBeInTheDocument(); // spread
+  });
+
+  it('moves market data subscriptions when a cluster changes symbol', async () => {
+    const active = new Map<string, number>();
+    const track = (key: string) => {
+      active.set(key, (active.get(key) ?? 0) + 1);
+      return () => {
+        active.set(key, (active.get(key) ?? 1) - 1);
+        if (active.get(key) === 0) active.delete(key);
+      };
+    };
+    const source: MarketDataSource = {
+      watchTickers: (symbols) => track(`tickers:${symbols.length}`),
+      watchOrderBook: (symbol) => track(`depth:${symbol}`),
+      watchTrades: (symbol) => track(`trades:${symbol}`),
+      watchCandles: (symbol) => track(`candles:${symbol}`),
+    };
+    setMarketData(source);
+    const user = userEvent.setup();
+    render(<App />);
+
+    const keys = () => [...active.keys()].sort();
+    // Asia Open: Majors (BTC) has book+trades, Exchange (BNB) a book, plus the watchlist tickers.
+    // (Charts are stubbed in these tests, so candle subscriptions are covered by the engine tests.)
+    expect(keys()).toEqual(['depth:BNBUSDT', 'depth:BTCUSDT', 'tickers:10', 'trades:BTCUSDT']);
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Majors symbol' }), 'ETHUSDT');
+    expect(keys()).toEqual(['depth:BNBUSDT', 'depth:ETHUSDT', 'tickers:10', 'trades:ETHUSDT']);
   });
 });

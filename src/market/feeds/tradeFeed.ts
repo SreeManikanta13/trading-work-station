@@ -1,0 +1,104 @@
+import { AGG_TRADES_HISTORY_LIMIT, streams } from '../binance/config';
+import { AggTradeEventSchema, type AggTradeRest } from '../binance/schemas';
+import type { ConnectionEvent } from '../binance/streamClient';
+import type { FeedStatus, Trade } from '../types';
+import { retryDelay } from './errors';
+import type { Feed, FeedContext, FeedSnapshot } from './types';
+
+/** Maximum trades retained per symbol. */
+export const MAX_TRADES = 200;
+
+function toTrade(t: Pick<AggTradeRest, 'a' | 'p' | 'q' | 'T' | 'm'>): Trade {
+  // m = "buyer is the maker", so the aggressor (taker) was the seller.
+  return { id: t.a, time: t.T, price: t.p, quantity: t.q, side: t.m ? 'sell' : 'buy' };
+}
+
+/**
+ * Recent aggregate trades for one symbol: `<symbol>@aggTrade` plus `/api/v3/aggTrades` to fill
+ * the tape on start and after a reconnect. Deduplicated by aggregate trade id, newest first,
+ * bounded to MAX_TRADES.
+ */
+export class TradeFeed implements Feed {
+  readonly collection = 'tradeTapes' as const;
+  readonly symbol: string;
+  private readonly ctx: FeedContext;
+  private trades: Trade[] = [];
+  private status: FeedStatus = 'loading';
+  private unsubscribe: (() => void) | null = null;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private attempt = 0;
+  private generation = 0;
+  private stopped = false;
+
+  constructor(symbol: string, ctx: FeedContext) {
+    this.symbol = symbol;
+    this.ctx = ctx;
+  }
+
+  start(): void {
+    this.unsubscribe = this.ctx.stream.subscribe(streams.aggTrade(this.symbol), this.handleMessage);
+    this.loadHistory();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.unsubscribe?.();
+    if (this.retryTimer !== null) clearTimeout(this.retryTimer);
+  }
+
+  onConnectionEvent(event: ConnectionEvent): void {
+    if (event === 'lost') {
+      this.status = 'stale';
+      this.ctx.markDirty();
+    } else if (event === 'reopen') {
+      this.loadHistory(); // backfill trades missed while disconnected
+    }
+  }
+
+  snapshot(): FeedSnapshot {
+    return { collection: 'tradeTapes', value: { status: this.status, trades: this.trades } };
+  }
+
+  private readonly handleMessage = (raw: unknown): void => {
+    const parsed = AggTradeEventSchema.safeParse(raw);
+    if (!parsed.success || parsed.data.s !== this.symbol) return;
+    this.merge([toTrade(parsed.data)]);
+    if (this.status === 'stale' || this.status === 'error') this.status = 'live';
+  };
+
+  private loadHistory(): void {
+    if (this.retryTimer !== null) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    const generation = ++this.generation;
+    this.ctx.rest.getAggTrades(this.symbol, AGG_TRADES_HISTORY_LIMIT).then(
+      (history) => {
+        if (this.stopped || generation !== this.generation) return;
+        this.attempt = 0;
+        this.status = 'live';
+        this.merge(history.map(toTrade));
+      },
+      (error: unknown) => {
+        if (this.stopped || generation !== this.generation) return;
+        if (this.trades.length === 0) this.status = 'error';
+        this.retryTimer = setTimeout(() => {
+          this.loadHistory();
+        }, retryDelay(error, this.attempt++));
+        this.ctx.markDirty();
+      },
+    );
+  }
+
+  private merge(incoming: Trade[]): void {
+    const byId = new Map(this.trades.map((t) => [t.id, t]));
+    let changed = false;
+    for (const trade of incoming) {
+      if (!byId.has(trade.id)) {
+        byId.set(trade.id, trade);
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    this.trades = [...byId.values()].sort((a, b) => b.id - a.id).slice(0, MAX_TRADES);
+    this.ctx.markDirty();
+  }
+}
