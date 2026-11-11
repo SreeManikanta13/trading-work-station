@@ -36,6 +36,15 @@ export const STALE_AFTER_MS = {
 
 const seconds = (ms: number) => `${Math.round(ms / 1000)}s`;
 
+/** Events processed this late (above the normal baseline) make live data count as stale. */
+export const DELAYED_AFTER_MS = 3000;
+
+function delayed(delayMs: number): DataStatus | null {
+  return delayMs > DELAYED_AFTER_MS
+    ? { state: 'stale', detail: `Data delayed by ${(delayMs / 1000).toFixed(1)}s — updates are arriving or being processed late` }
+    : null;
+}
+
 /** Status while the stream is not open, or null when it is. */
 function connectionStatus(connection: ConnectionState): DataStatus | null {
   switch (connection.status) {
@@ -49,12 +58,14 @@ function connectionStatus(connection: ConnectionState): DataStatus | null {
   }
 }
 
-export function orderBookStatus(view: OrderBookView | undefined, connection: ConnectionState, now: number): DataStatus {
+export function orderBookStatus(view: OrderBookView | undefined, connection: ConnectionState, now: number, delayMs = 0): DataStatus {
   if (!view) return connectionStatus(connection) ?? { state: 'loading', detail: 'Waiting for depth data' };
 
   if (view.status === 'live') {
     const age = now - (view.updatedAt ?? now);
     if (age > STALE_AFTER_MS.orderBook) return { state: 'stale', detail: `No depth updates for ${seconds(age)}` };
+    const late = delayed(delayMs);
+    if (late) return late;
     return { state: 'live', detail: `Synchronised · update id ${String(view.lastUpdateId)}` };
   }
   if (view.status === 'error') return { state: 'error', detail: view.message ?? 'Order book snapshot failed — retrying' };
@@ -71,7 +82,7 @@ export function orderBookStatus(view: OrderBookView | undefined, connection: Con
   }
 }
 
-export function tradeTapeStatus(view: TradeTape | undefined, connection: ConnectionState, now: number): DataStatus {
+export function tradeTapeStatus(view: TradeTape | undefined, connection: ConnectionState, now: number, delayMs = 0): DataStatus {
   if (!view || view.status === 'loading') return connectionStatus(connection) ?? { state: 'loading', detail: 'Loading recent trades' };
   if (view.status === 'error' && view.trades.length === 0) return { state: 'error', detail: 'Could not load trades — retrying' };
   const offline = connectionStatus(connection);
@@ -79,10 +90,10 @@ export function tradeTapeStatus(view: TradeTape | undefined, connection: Connect
   if (view.status === 'stale') return { state: 'reconnecting', detail: 'Backfilling trades after reconnect' };
   const age = now - (view.updatedAt ?? now);
   if (age > STALE_AFTER_MS.trades) return { state: 'stale', detail: `No trades received for ${seconds(age)}` };
-  return { state: 'live', detail: 'Streaming aggregate trades' };
+  return delayed(delayMs) ?? { state: 'live', detail: 'Streaming aggregate trades' };
 }
 
-export function candleStatus(view: CandleSeries | undefined, connection: ConnectionState, now: number): DataStatus {
+export function candleStatus(view: CandleSeries | undefined, connection: ConnectionState, now: number, delayMs = 0): DataStatus {
   if (!view || view.status === 'loading') return connectionStatus(connection) ?? { state: 'loading', detail: 'Loading candles' };
   if (view.status === 'error' && view.candles.length === 0) return { state: 'error', detail: 'Could not load candles — retrying' };
   const offline = connectionStatus(connection);
@@ -90,7 +101,7 @@ export function candleStatus(view: CandleSeries | undefined, connection: Connect
   if (view.status === 'stale') return { state: 'reconnecting', detail: 'Reloading candles after reconnect' };
   const age = now - (view.updatedAt ?? now);
   if (age > STALE_AFTER_MS.candles) return { state: 'stale', detail: `No candle updates for ${seconds(age)}` };
-  return { state: 'live', detail: 'History loaded · current candle streaming' };
+  return delayed(delayMs) ?? { state: 'live', detail: 'History loaded · current candle streaming' };
 }
 
 export function isTickerStale(ticker: Ticker | undefined, connection: ConnectionState, now: number): boolean {
@@ -102,6 +113,7 @@ export function watchlistStatus(
   symbols: readonly string[],
   connection: ConnectionState,
   now: number,
+  delayMs = 0,
 ): DataStatus {
   const present = symbols.filter((s) => tickers[s]);
   if (present.length === 0) return connectionStatus(connection) ?? { state: 'loading', detail: 'Waiting for tickers' };
@@ -110,5 +122,5 @@ export function watchlistStatus(
   const stale = present.filter((s) => now - (tickers[s]?.receivedAt ?? 0) > STALE_AFTER_MS.ticker);
   if (stale.length > 0) return { state: 'stale', detail: `Not updating: ${stale.join(', ')}` };
   if (present.length < symbols.length) return { state: 'loading', detail: `${present.length} of ${symbols.length} symbols loaded` };
-  return { state: 'live', detail: `${symbols.length} symbols streaming` };
+  return delayed(delayMs) ?? { state: 'live', detail: `${symbols.length} symbols streaming` };
 }

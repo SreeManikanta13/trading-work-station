@@ -72,6 +72,7 @@ export class KlineFeed implements Feed {
   private readonly handleMessage = (raw: unknown): void => {
     const parsed = KlineEventSchema.safeParse(raw);
     if (!parsed.success || parsed.data.s !== this.symbol || parsed.data.k.i !== KLINE_INTERVAL) return;
+    this.ctx.observeEventTime(parsed.data.E);
     const k = parsed.data.k;
     const candle: Candle = {
       time: k.t / 1000,
@@ -85,6 +86,8 @@ export class KlineFeed implements Feed {
     // Hold live updates while (re)loading history; they are newer than the REST response.
     if (!this.historyLoaded || this.loadingHistory) {
       this.early.set(candle.time, candle);
+      // Bounded even if history keeps failing to load (one entry per minute).
+      if (this.early.size > MAX_CANDLES) this.early.delete(Math.min(...this.early.keys()));
       return;
     }
     if (this.status === 'stale') this.status = 'live';

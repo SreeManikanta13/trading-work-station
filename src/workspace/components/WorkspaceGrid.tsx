@@ -1,12 +1,13 @@
-import { useMemo } from 'react';
+import { memo, useCallback, useMemo } from 'react';
 import { ResponsiveGridLayout, useContainerWidth, type Layout, type ResponsiveLayouts } from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
 import { PANEL_COMPONENTS } from '../../panels/registry';
 import { PANEL_DRAG_HANDLE, PanelFrame } from '../../panels/PanelFrame';
-import { BREAKPOINTS, type Panel, type Workspace } from '../schema';
+import { BREAKPOINTS, type Cluster, type Panel, type Screen, type Workspace } from '../schema';
 import { GRID_BREAKPOINTS, GRID_COLS, GRID_MARGIN, GRID_ROW_HEIGHT, PANEL_META } from '../grid';
 import { getCluster, panelsOnScreen } from '../model';
 import { useWorkspaceStore } from '../store';
+import { countRender } from '../../renderCounter';
 import styles from './WorkspaceGrid.module.css';
 
 interface WorkspaceGridProps {
@@ -59,7 +60,7 @@ export function WorkspaceGrid({ workspace, screenId }: WorkspaceGridProps) {
         >
           {panels.map((panel) => (
             <div key={panel.id}>
-              <GridPanel workspace={workspace} panel={panel} screenId={screenId} />
+              <GridPanelSlot workspace={workspace} panel={panel} screenId={screenId} />
             </div>
           ))}
         </ResponsiveGridLayout>
@@ -68,36 +69,53 @@ export function WorkspaceGrid({ workspace, screenId }: WorkspaceGridProps) {
   );
 }
 
+/** Resolves the panel's cluster; the memoised GridPanel then only sees stable pieces. */
+function GridPanelSlot({ workspace, panel, screenId }: { workspace: Workspace; panel: Panel; screenId: string }) {
+  const cluster = getCluster(workspace, panel.clusterId);
+  if (!cluster) return null;
+  return (
+    <GridPanel panel={panel} cluster={cluster} clusters={workspace.clusters} screens={workspace.screens} screenId={screenId} />
+  );
+}
+
 interface GridPanelProps {
-  workspace: Workspace;
   panel: Panel;
+  cluster: Cluster;
+  clusters: Cluster[];
+  screens: Screen[];
   screenId: string;
 }
 
-function GridPanel({ workspace, panel, screenId }: GridPanelProps) {
+/**
+ * Memoised and given only what it uses: a layout change (drag/resize) or an edit to another
+ * cluster does not re-render this panel's frame or body.
+ */
+const GridPanel = memo(function GridPanel({ panel, cluster, clusters, screens, screenId }: GridPanelProps) {
+  countRender(`GridPanel:${panel.id}`);
   const setClusterSymbol = useWorkspaceStore((s) => s.setClusterSymbol);
   const assignPanelToCluster = useWorkspaceStore((s) => s.assignPanelToCluster);
   const movePanelToScreen = useWorkspaceStore((s) => s.movePanelToScreen);
   const removePanel = useWorkspaceStore((s) => s.removePanel);
-
-  const cluster = getCluster(workspace, panel.clusterId);
-  if (!cluster) return null;
+  const clusterId = cluster.id;
+  const selectSymbol = useCallback(
+    (symbol: string) => {
+      setClusterSymbol(clusterId, symbol);
+    },
+    [setClusterSymbol, clusterId],
+  );
   const { component: Body, status: Status, icon } = PANEL_COMPONENTS[panel.type];
-  const selectSymbol = (symbol: string) => {
-    setClusterSymbol(cluster.id, symbol);
-  };
 
   return (
     <PanelFrame
       title={PANEL_META[panel.type].label}
       icon={icon}
       cluster={cluster}
-      clusters={workspace.clusters}
-      screens={workspace.screens}
+      clusters={clusters}
+      screens={screens}
       screenId={screenId}
       onSymbolChange={selectSymbol}
-      onClusterChange={(clusterId) => {
-        assignPanelToCluster(panel.id, clusterId);
+      onClusterChange={(id) => {
+        assignPanelToCluster(panel.id, id);
       }}
       onMoveToScreen={(targetScreenId) => {
         movePanelToScreen(panel.id, targetScreenId);
@@ -110,4 +128,4 @@ function GridPanel({ workspace, panel, screenId }: GridPanelProps) {
       <Body symbol={cluster.symbol} onSymbolSelect={selectSymbol} />
     </PanelFrame>
   );
-}
+});

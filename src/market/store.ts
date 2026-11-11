@@ -13,6 +13,8 @@ export interface MarketDataState {
   tradeTapes: Record<string, TradeTape>;
   candles: Record<string, CandleSeries>;
   precision: Record<string, SymbolPrecision>;
+  /** How late stream events are being processed above the normal baseline, in ms (100 ms steps). */
+  streamDelayMs: number;
 }
 
 export function initialMarketDataState(): MarketDataState {
@@ -23,6 +25,7 @@ export function initialMarketDataState(): MarketDataState {
     tradeTapes: {},
     candles: {},
     precision: {},
+    streamDelayMs: 0,
   };
 }
 

@@ -1,4 +1,4 @@
-import { STORAGE_KEY, initialWorkspaceData, selectActiveWorkspace, startCrossWindowSync, useWorkspaceStore } from './store';
+import { CORRUPT_BACKUP_KEY, STORAGE_KEY, initialWorkspaceData, selectActiveWorkspace, startCrossWindowSync, useWorkspaceStore } from './store';
 import { parseWorkspaceFile, serializeWorkspace } from './transfer';
 
 const store = () => useWorkspaceStore.getState();
@@ -144,5 +144,37 @@ describe('concurrent edits in two windows', () => {
     localStorage.setItem(STORAGE_KEY, '{"state":{"workspaces":"broken"}}');
     store().renameWorkspace('asia-open', 'Tokyo');
     expect(active().name).toBe('Tokyo');
+  });
+});
+
+describe('restoration safety', () => {
+  it('keeps a copy of unreadable saved data instead of silently discarding it', async () => {
+    const corrupt = { state: { workspaces: [{ id: 'x' }], activeWorkspaceId: 'x' }, version: 1 };
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(corrupt));
+    await useWorkspaceStore.persist.rehydrate();
+    expect(store().workspaces.map((w) => w.name)).toEqual(['Asia Open', 'Quiet Afternoon', 'News Event']);
+    expect(JSON.parse(localStorage.getItem(CORRUPT_BACKUP_KEY) ?? 'null')).toEqual(corrupt.state);
+  });
+
+  it('repairs layouts of restored workspaces', async () => {
+    const data = structuredClone(initialWorkspaceData());
+    const asia = data.workspaces[0];
+    if (asia) asia.layouts.lg = asia.layouts.lg.slice(1); // one panel lost its lg layout item
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ state: data, version: 1 }));
+    await useWorkspaceStore.persist.rehydrate();
+    expect(active().layouts.lg).toHaveLength(active().panels.length);
+  });
+
+  it('keeps working when localStorage refuses writes', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    });
+    expect(() => {
+      store().renameWorkspace('asia-open', 'Still works');
+    }).not.toThrow();
+    expect(active().name).toBe('Still works');
+    expect(error).toHaveBeenCalled();
   });
 });

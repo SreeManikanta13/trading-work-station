@@ -12,6 +12,7 @@ import {
   panelsInCluster,
   removePanel,
   renameCluster,
+  repairLayouts,
   setClusterSymbol,
   uniqueName,
 } from './model';
@@ -228,5 +229,27 @@ describe('uniqueName length limit', () => {
     expect(cluster.name).toHaveLength(60);
     expect(cluster.name).not.toBe(long);
     expect(WorkspaceSchema.safeParse(workspace).success).toBe(true);
+  });
+});
+
+describe('repairLayouts', () => {
+  it('drops orphan layout items and places panels missing from a layout', () => {
+    const ws = createWorkspace('Desk');
+    const [first, second] = ws.panels;
+    const broken: Workspace = {
+      ...ws,
+      layouts: {
+        lg: [...ws.layouts.lg.filter((i) => i.i !== first?.id), { i: 'ghost', x: 0, y: 0, w: 2, h: 2 }],
+        md: ws.layouts.md,
+        sm: ws.layouts.sm.filter((i) => i.i !== second?.id),
+      },
+    };
+    const repaired = repairLayouts(broken);
+    for (const bp of BREAKPOINTS) {
+      expect(repaired.layouts[bp].map((i) => i.i).sort()).toEqual(ws.panels.map((p) => p.id).sort());
+    }
+    const placed = repaired.layouts.lg.find((i) => i.i === first?.id);
+    expect(placed?.w).toBeGreaterThan(1); // default size, not a 1×1 fallback
+    expect(repairLayouts(repaired)).toBe(repaired); // nothing left to repair
   });
 });

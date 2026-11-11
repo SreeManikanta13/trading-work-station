@@ -6,6 +6,7 @@ import { KlineFeed } from './feeds/klineFeed';
 import { TickerFeed, TickerSnapshotLoader } from './feeds/tickerFeed';
 import { TradeFeed } from './feeds/tradeFeed';
 import type { Feed, FeedContext } from './feeds/types';
+import { DelayTracker } from './delayTracker';
 import { useMarketDataStore, type MarketDataState } from './store';
 import { SYMBOL_NAMES, decimalsFromStep, type SymbolPrecision } from './symbols';
 
@@ -16,6 +17,8 @@ export interface MarketDataSource {
   watchTrades(symbol: string): () => void;
   watchCandles(symbol: string): () => void;
 }
+
+type Collection = 'tickers' | 'orderBooks' | 'tradeTapes' | 'candles';
 
 interface Entry {
   feed: Feed;
@@ -53,6 +56,7 @@ export class MarketDataEngine implements MarketDataSource {
   private readonly dirty = new Set<string>();
   private readonly removed = new Map<string, Pick<Feed, 'collection' | 'symbol'>>();
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly delay = new DelayTracker();
   private precisionRequested = false;
   private precisionTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
@@ -134,6 +138,9 @@ export class MarketDataEngine implements MarketDataSource {
         markDirty: (immediate) => {
           this.markDirty(key, immediate);
         },
+        observeEventTime: (eventTime) => {
+          this.delay.observe(eventTime);
+        },
       });
       entry = { feed, refs: 1, stopTimer: null };
       this.entries.set(key, entry);
@@ -182,15 +189,16 @@ export class MarketDataEngine implements MarketDataSource {
   flush(): void {
     if (this.dirty.size === 0 && this.removed.size === 0) return;
     const state = this.store.getState();
-    const next: Pick<MarketDataState, 'tickers' | 'orderBooks' | 'tradeTapes' | 'candles'> = {
-      tickers: { ...state.tickers },
-      orderBooks: { ...state.orderBooks },
-      tradeTapes: { ...state.tradeTapes },
-      candles: { ...state.candles },
+    // Only collections that actually change get a new object, so components selecting another
+    // collection (e.g. the watchlist's tickers while only depth changed) are not re-rendered.
+    const next: Partial<Pick<MarketDataState, Collection>> = {};
+    const writable = <C extends Collection>(collection: C): MarketDataState[C] => {
+      next[collection] ??= { ...state[collection] };
+      return next[collection] as MarketDataState[C];
     };
     for (const { collection, symbol } of this.removed.values()) {
       // Removing data for stopped feeds keeps memory bounded to what is being watched.
-      Reflect.deleteProperty(next[collection], symbol);
+      if (symbol in state[collection]) Reflect.deleteProperty(writable(collection), symbol);
     }
     this.removed.clear();
     for (const key of this.dirty) {
@@ -199,21 +207,25 @@ export class MarketDataEngine implements MarketDataSource {
       const snapshot = feed.snapshot();
       switch (snapshot.collection) {
         case 'tickers':
-          if (snapshot.value) next.tickers[feed.symbol] = snapshot.value;
+          if (snapshot.value) writable('tickers')[feed.symbol] = snapshot.value;
           break;
         case 'orderBooks':
-          next.orderBooks[feed.symbol] = snapshot.value;
+          writable('orderBooks')[feed.symbol] = snapshot.value;
           break;
         case 'tradeTapes':
-          next.tradeTapes[feed.symbol] = snapshot.value;
+          writable('tradeTapes')[feed.symbol] = snapshot.value;
           break;
         case 'candles':
-          next.candles[feed.symbol] = snapshot.value;
+          writable('candles')[feed.symbol] = snapshot.value;
           break;
       }
     }
     this.dirty.clear();
-    this.store.setState(next);
+    // Published in 100 ms steps so small jitter doesn't re-render the status indicators.
+    const delay = Math.round(this.delay.delayMs / 100) * 100;
+    const patch: Partial<MarketDataState> = next;
+    if (delay !== state.streamDelayMs) patch.streamDelayMs = delay;
+    if (Object.keys(patch).length > 0) this.store.setState(patch);
   }
 
   /** Loads tick/step sizes once from exchangeInfo, retrying with backoff on failure. */
@@ -250,7 +262,13 @@ export function getMarketData(): MarketDataSource {
     const store = useMarketDataStore;
     const stream = new BinanceStreamClient({
       onStatus: (connection) => {
-        store.setState({ connection });
+        const current = store.getState().connection;
+        const unchanged =
+          current.status === connection.status &&
+          current.host === connection.host &&
+          current.streamCount === connection.streamCount &&
+          current.attempt === connection.attempt;
+        if (!unchanged) store.setState({ connection });
       },
     });
     source = new MarketDataEngine({ rest: new BinanceRestClient(), stream, store });

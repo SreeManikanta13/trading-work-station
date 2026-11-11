@@ -125,6 +125,7 @@ export class TickerFeed implements Feed {
     const parsed = TickerEventSchema.safeParse(raw);
     if (!parsed.success || parsed.data.s !== this.symbol) return;
     const e = parsed.data;
+    this.ctx.observeEventTime(e.E);
     this.update({
       symbol: e.s,
       lastPrice: e.c,

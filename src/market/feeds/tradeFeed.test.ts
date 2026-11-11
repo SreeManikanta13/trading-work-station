@@ -10,7 +10,7 @@ function setup(history: AggTradeRest[] = []) {
   const stream = new FakeStream();
   const api = fakeRest();
   api.getAggTrades.mockResolvedValue(history);
-  const feed = new TradeFeed('BTCUSDT', { rest: api, stream, markDirty: vi.fn() });
+  const feed = new TradeFeed('BTCUSDT', { rest: api, stream, markDirty: vi.fn(), observeEventTime: vi.fn() });
   feed.start();
   const tape = () => {
     const snap = feed.snapshot();
@@ -82,7 +82,7 @@ describe('TradeFeed — connection loss during backfill', () => {
     const api = fakeRest();
     let resolveHistory: (value: AggTradeRest[]) => void = () => undefined;
     api.getAggTrades.mockReturnValue(new Promise((resolve) => { resolveHistory = resolve; }));
-    const feed = new TradeFeed('BTCUSDT', { rest: api, stream, markDirty: vi.fn() });
+    const feed = new TradeFeed('BTCUSDT', { rest: api, stream, markDirty: vi.fn(), observeEventTime: vi.fn() });
     feed.start();
 
     feed.onConnectionEvent('lost');

@@ -193,3 +193,30 @@ describe('normalizePrice', () => {
     expect(normalizePrice('42')).toBe('42');
   });
 });
+
+describe('OrderBookSync — top-k selection', () => {
+  it('returns exactly the same levels as a full sort, after many random updates', () => {
+    let seed = 7;
+    const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+    const book = new OrderBookSync();
+    const reference = { bids: new Map<string, string>(), asks: new Map<string, string>() };
+    const level = (side: 'bids' | 'asks') => {
+      const price = (side === 'bids' ? 1000 - Math.floor(rand() * 400) : 1001 + Math.floor(rand() * 400)) / 100;
+      const qty = rand() < 0.2 ? '0' : (rand() * 5).toFixed(3);
+      if (qty === '0') reference[side].delete(String(price));
+      else reference[side].set(String(price), qty);
+      return [price.toFixed(2), qty] as [string, string];
+    };
+    book.applySnapshot({ lastUpdateId: 0, bids: [], asks: [] });
+    for (let u = 1; u <= 2000; u++) book.handleEvent(event(u, u, [level('bids')], [level('asks')]));
+
+    const expected = (side: 'bids' | 'asks', desc: boolean) =>
+      [...reference[side]]
+        .sort((a, b) => (desc ? Number(b[0]) - Number(a[0]) : Number(a[0]) - Number(b[0])))
+        .slice(0, 25)
+        .map(([price, quantity]) => ({ price, quantity }));
+    const top = book.top(25);
+    expect(top.bids).toEqual(expected('bids', true));
+    expect(top.asks).toEqual(expected('asks', false));
+  });
+});

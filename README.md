@@ -27,6 +27,8 @@ npm run dev     # start the dev server at http://localhost:5173
 | `npm run lint`       | Lint with ESLint (type-aware rules)           |
 | `npm test`           | Run the test suite once                       |
 | `npm run test:watch` | Run tests in watch mode                       |
+| `npm run bench`      | Order book / message-processing micro-benchmarks |
+| `npm run perf`       | Browser load test against a running preview build (see [PERF.md](PERF.md)) |
 
 ## Tech stack
 
@@ -263,6 +265,20 @@ are not updating are dimmed individually. No panel shows placeholder zeros: miss
 - Live WebSocket behaviour was not verified in the development container used to build this
   (its proxy does not allow WebSocket connections). REST was verified against production. The
   stream and synchronisation logic is covered by unit tests with Binance-format payloads.
+
+## Performance
+
+How the UI stays responsive under load, and what was measured, is in [PERF.md](PERF.md). In short:
+
+- Every stream message is processed as it arrives (no depth event is dropped or skipped). The UI is
+  updated from a published snapshot at most every 250 ms, and only the collections that changed are replaced.
+- Panels render only the rows that fit, rows are memoised, panel bodies use CSS containment, and
+  panels are not re-rendered by layout changes or by edits to other clusters.
+- Trades (200 per symbol), candles (1000), order book levels (5000 per side) and buffered depth
+  events (2000) are bounded. Feeds stop, and their data is removed, 3 s after the last panel using
+  them closes.
+- Data that arrives late (a processing or network backlog) is detected from Binance event times
+  and shown as Stale ("delayed").
 
 ## Manual testing
 

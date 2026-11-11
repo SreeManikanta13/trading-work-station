@@ -1,14 +1,17 @@
+import { memo } from 'react';
 import { SYMBOL_NAMES } from '../market/symbols';
 import { formatCompact, formatFixed, formatPercent } from '../market/format';
 import { isTickerStale } from '../market/dataStatus';
 import { useConnection, usePrecision, useTickers } from '../market/hooks';
 import { useNow } from '../market/useNow';
 import type { Ticker } from '../market/types';
+import { countRender } from '../renderCounter';
 import type { PanelProps } from './types';
 import table from './table.module.css';
 import styles from './WatchlistPanel.module.css';
 
 export function WatchlistPanel({ symbol, onSymbolSelect }: PanelProps) {
+  countRender('Watchlist');
   const tickers = useTickers(SYMBOL_NAMES);
   const connection = useConnection();
   const now = useNow();
@@ -31,9 +34,7 @@ export function WatchlistPanel({ symbol, onSymbolSelect }: PanelProps) {
             ticker={tickers[name]}
             stale={isTickerStale(tickers[name], connection, now)}
             selected={name === symbol}
-            onSelect={() => {
-              onSymbolSelect(name);
-            }}
+            onSelect={onSymbolSelect}
           />
         ))}
       </tbody>
@@ -47,10 +48,11 @@ interface WatchlistRowProps {
   /** Missing, not updating, or the stream is disconnected: shown dimmed. */
   stale: boolean;
   selected: boolean;
-  onSelect: () => void;
+  onSelect: (symbol: string) => void;
 }
 
-function WatchlistRow({ symbol, ticker, stale, selected, onSelect }: WatchlistRowProps) {
+/** Memoised: a row renders only when its ticker, staleness or selection changes. */
+const WatchlistRow = memo(function WatchlistRow({ symbol, ticker, stale, selected, onSelect }: WatchlistRowProps) {
   const { priceDecimals } = usePrecision(symbol);
   const direction = ticker?.changePercent.startsWith('-') ? table.down : table.up;
   return (
@@ -59,9 +61,11 @@ function WatchlistRow({ symbol, ticker, stale, selected, onSelect }: WatchlistRo
       title={ticker && stale ? 'Not updating' : undefined}
       aria-selected={selected}
       tabIndex={0}
-      onClick={onSelect}
+      onClick={() => {
+        onSelect(symbol);
+      }}
       onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') onSelect();
+        if (event.key === 'Enter' || event.key === ' ') onSelect(symbol);
       }}
     >
       <td className={styles.symbol}>{symbol}</td>
@@ -72,4 +76,4 @@ function WatchlistRow({ symbol, ticker, stale, selected, onSelect }: WatchlistRo
       <td className={`${table.num} ${table.muted}`}>{ticker ? formatCompact(ticker.quoteVolume) : '—'}</td>
     </tr>
   );
-}
+});

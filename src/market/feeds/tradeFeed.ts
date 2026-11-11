@@ -23,6 +23,10 @@ export class TradeFeed implements Feed {
   readonly symbol: string;
   private readonly ctx: FeedContext;
   private trades: Trade[] = [];
+  /** In-order stream trades (oldest first) not yet merged into `trades`. */
+  private pending: Trade[] = [];
+  /** Highest aggregate trade id seen. */
+  private newestId = -1;
   private status: FeedStatus = 'loading';
   private updatedAt: number | null = null;
   private unsubscribe: (() => void) | null = null;
@@ -59,14 +63,33 @@ export class TradeFeed implements Feed {
   }
 
   snapshot(): FeedSnapshot {
+    this.flushPending();
     return { collection: 'tradeTapes', value: { status: this.status, trades: this.trades, updatedAt: this.updatedAt } };
+  }
+
+  /** Moves queued in-order trades to the front of the (bounded) list. */
+  private flushPending(): void {
+    if (this.pending.length === 0) return;
+    const newest = this.pending.slice(-MAX_TRADES).reverse();
+    this.pending = [];
+    this.trades = newest.length >= MAX_TRADES ? newest : newest.concat(this.trades.slice(0, MAX_TRADES - newest.length));
   }
 
   private readonly handleMessage = (raw: unknown): void => {
     const parsed = AggTradeEventSchema.safeParse(raw);
     if (!parsed.success || parsed.data.s !== this.symbol) return;
     this.updatedAt = Date.now();
-    this.merge([toTrade(parsed.data)]);
+    this.ctx.observeEventTime(parsed.data.E);
+    const trade = toTrade(parsed.data);
+    if (trade.id > this.newestId) {
+      // Common case: the stream delivers trades in id order. Queue it; merged once per publish.
+      this.newestId = trade.id;
+      this.pending.push(trade);
+      if (this.pending.length > 2 * MAX_TRADES) this.pending = this.pending.slice(-MAX_TRADES);
+      this.ctx.markDirty();
+    } else {
+      this.merge([trade]);
+    }
     if (this.status === 'stale' || this.status === 'error') this.status = 'live';
   };
 
@@ -100,6 +123,7 @@ export class TradeFeed implements Feed {
   }
 
   private merge(incoming: Trade[]): void {
+    this.flushPending();
     const byId = new Map(this.trades.map((t) => [t.id, t]));
     let changed = false;
     for (const trade of incoming) {
@@ -110,6 +134,7 @@ export class TradeFeed implements Feed {
     }
     if (!changed) return;
     this.trades = [...byId.values()].sort((a, b) => b.id - a.id).slice(0, MAX_TRADES);
+    this.newestId = Math.max(this.newestId, this.trades[0]?.id ?? -1);
     this.ctx.markDirty();
   }
 }

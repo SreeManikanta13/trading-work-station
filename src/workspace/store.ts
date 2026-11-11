@@ -49,11 +49,27 @@ const PersistedSchema = z.object({
   activeWorkspaceId: z.string(),
 });
 
-/** Validates persisted state; anything invalid is discarded in favour of the current (default) state. */
+export const CORRUPT_BACKUP_KEY = `${STORAGE_KEY}:unreadable-backup`;
+
+/**
+ * Validates persisted state and repairs layouts. Invalid data is replaced by the current
+ * (default) state, but a copy is kept under CORRUPT_BACKUP_KEY so it is not silently lost.
+ */
 function mergePersisted(persisted: unknown, current: WorkspaceStore): WorkspaceStore {
   const result = PersistedSchema.safeParse(persisted);
-  if (!result.success) return current;
-  const { workspaces, activeWorkspaceId } = result.data;
+  if (!result.success) {
+    if (persisted !== undefined && persisted !== null) {
+      try {
+        localStorage.setItem(CORRUPT_BACKUP_KEY, JSON.stringify(persisted));
+      } catch {
+        // Storage unavailable or full: nothing more we can do.
+      }
+      console.warn('Saved workspaces could not be read; using defaults. A copy was kept in localStorage.');
+    }
+    return current;
+  }
+  const workspaces = result.data.workspaces.map(model.repairLayouts);
+  const { activeWorkspaceId } = result.data;
   const activeExists = workspaces.some((ws) => ws.id === activeWorkspaceId);
   return { ...current, workspaces, activeWorkspaceId: activeExists ? activeWorkspaceId : (workspaces[0]?.id ?? '') };
 }
@@ -87,7 +103,8 @@ function readLatestPersisted(): WorkspaceData | null {
   try {
     const result = PersistedSchema.safeParse((JSON.parse(raw) as { state?: unknown }).state);
     if (result.success) {
-      const { workspaces, activeWorkspaceId } = result.data;
+      const workspaces = result.data.workspaces.map(model.repairLayouts);
+      const { activeWorkspaceId } = result.data;
       parsed = {
         workspaces,
         activeWorkspaceId: workspaces.some((ws) => ws.id === activeWorkspaceId) ? activeWorkspaceId : (workspaces[0]?.id ?? ''),
@@ -108,8 +125,13 @@ const workspaceStorage: PersistStorage<WorkspaceData> = {
   },
   setItem: (name, value) => {
     const raw = JSON.stringify(value);
-    localStorage.setItem(name, raw);
-    rememberWrite(raw, value.state);
+    try {
+      localStorage.setItem(name, raw);
+      rememberWrite(raw, value.state);
+    } catch (error) {
+      // Quota exceeded or storage disabled: keep working in memory rather than breaking the UI.
+      console.error('Could not save workspaces to localStorage', error);
+    }
   },
   removeItem: (name) => {
     localStorage.removeItem(name);
@@ -193,7 +215,9 @@ export const useWorkspaceStore = create<WorkspaceStore>()(
           });
         },
         importWorkspace: (workspace) =>
-          addAndActivate((_, taken) => model.cloneWithNewIds(workspace, model.uniqueName(workspace.name, taken))) ?? '',
+          addAndActivate((_, taken) =>
+            model.repairLayouts(model.cloneWithNewIds(workspace, model.uniqueName(workspace.name, taken))),
+          ) ?? '',
         resetToDefaults: () => {
           set(initialWorkspaceData());
         },
