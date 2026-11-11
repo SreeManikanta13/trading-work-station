@@ -4,8 +4,9 @@ This directory holds the **original, unedited exports** of the AI-agent (Claude 
 used to build this project. Only real exported transcripts belong here. No summaries,
 reconstructions or rewritten conversations.
 
-> Status: **no transcripts added yet.** The files listed under [Expected files](#expected-files)
-> still need to be exported and placed here.
+> Status: **one transcript added** (`session_014z52T44LmfMHHEknUsSALA.jsonl`, a redacted snapshot of
+> the container transcript; see the [export log](#export-log)). An export from claude.ai can be added
+> alongside it.
 
 ## Which sessions produced which phases
 
@@ -91,7 +92,37 @@ Fill this in as files are added.
 
 | File | Session | Exported on | Exported from | Redactions |
 | --- | --- | --- | --- | --- |
-| _none yet_ | | | | |
+| `session_014z52T44LmfMHHEknUsSALA.jsonl` | `session_014z52T44LmfMHHEknUsSALA` (Phases 0–4) | 2026-11-11, ≈10:02 UTC | Container transcript `~/.claude/projects/-home-user-trading-work-station/032cb5ea-63d5-5a6d-8649-66e6e93470fe.jsonl`, copied unchanged and then redacted | See below |
+
+### Notes on `session_014z52T44LmfMHHEknUsSALA.jsonl`
+
+- **Source.** The raw JSON Lines transcript Claude Code wrote inside the session's cloud container.
+  Its local file ID (`032cb5ea-…`) differs from the claude.ai session ID. It was the only transcript
+  in that container and was written throughout the session that produced every commit carrying
+  this session's trailer.
+- **Snapshot.** Copied while the session was still running. It covers the session from its start
+  (07:38 UTC) up to the request to copy it, and ends partway through that request, so the later part
+  of that conversation is not included.
+- **Content.** 1,578 records (user and assistant messages, tool calls and results, attachments,
+  system and bookkeeping records), about 13.6 MB, including base64 screenshots taken during testing.
+  Nothing was summarised, reordered or rewritten.
+- **Redactions.** Only exact string replacements. Every line is still valid JSON, and the line
+  count and record types are unchanged:
+  | Replaced | With | Count |
+  | --- | --- | --- |
+  | Account email address | `<redacted-email>` | 2 |
+  | Employer/organisation name (in the email domain, a connected service's description and scan patterns) | `<redacted-org>` | 6 |
+  | claude.ai organisation ID | `<redacted-org-id>` | 3 |
+  | GitHub username (contains a personal name; appears in repo URLs and PR data) | `<github-user>` | 974 |
+  | Numeric GitHub user ID (in GitHub API responses and avatar URLs) | `<github-user-id>` | 20 |
+  | Personal first name (inside scan patterns) | `<redacted-name>` | 4 |
+  | Local dev-server WebSocket token | `token=<redacted>` | 2 |
+- **Checked and not found:** API keys or tokens (GitHub, Anthropic, AWS), JWTs, bearer or
+  authorization headers, private keys, passwords, cookies, and other email addresses (only the
+  generic `noreply@anthropic.com` commit attribution remains). Private IP ranges and `127.0.0.1`
+  (proxy configuration) were left as they are not personal.
+- **Caveat.** Redaction used pattern searches plus a manual review of every match. Base64 image data
+  was not altered; the screenshots show only the application UI.
 
 ## Git
 
