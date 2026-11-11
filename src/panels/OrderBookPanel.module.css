@@ -1,0 +1,93 @@
+.book {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  font-size: var(--font-size-sm);
+}
+
+.row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.1fr 1fr 1fr;
+  gap: var(--space-2);
+  flex: none;
+  height: 20px;
+  align-items: center;
+  padding: 0 6px;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.row > span[role='cell'],
+.row > span[role='columnheader'] {
+  position: relative;
+  text-align: right;
+}
+
+.row > span[role='cell']:first-of-type,
+.row > span[role='columnheader']:first-child {
+  text-align: left;
+}
+
+.headerRow {
+  background: var(--color-surface-muted);
+  border-bottom: 1px solid var(--color-border);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-subtle);
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.asks {
+  flex-direction: column-reverse;
+}
+
+.depthBar {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  right: 0;
+  pointer-events: none;
+}
+
+.bidBar {
+  background: rgb(15 138 95 / 10%);
+}
+
+.askBar {
+  background: rgb(200 51 59 / 10%);
+}
+
+.bidPrice {
+  color: var(--color-up);
+}
+
+.askPrice {
+  color: var(--color-down);
+}
+
+.total {
+  color: var(--color-text-muted);
+}
+
+.spread {
+  flex: none;
+  padding: 2px 6px;
+  background: var(--color-surface-muted);
+  border-top: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}

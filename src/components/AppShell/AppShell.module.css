@@ -1,6 +1,6 @@
 .shell {
   display: grid;
-  grid-template-rows: var(--header-height) 1fr var(--statusbar-height);
+  grid-template-rows: var(--header-height) auto 1fr var(--statusbar-height);
   height: 100%;
   min-height: 0;
 }
@@ -8,7 +8,6 @@
 .header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   padding: 0 var(--space-4);
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-border);
@@ -18,6 +17,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  flex: none;
   color: var(--color-accent);
 }
 
@@ -28,36 +28,19 @@
   letter-spacing: -0.01em;
 }
 
-.headerActions {
+.toolbar {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
-}
-
-.iconButton {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-text-muted);
-  cursor: pointer;
-}
-
-.iconButton:hover {
-  background: var(--color-surface-muted);
-  border-color: var(--color-border);
-  color: var(--color-text);
+  gap: var(--space-4);
+  flex: 1;
+  min-width: 0;
+  margin-left: var(--space-6);
 }
 
 .workspace {
   min-height: 0;
   overflow: auto;
-  padding: var(--space-3);
+  padding: var(--space-2);
 }
 
 .statusBar {
@@ -71,19 +54,24 @@
   color: var(--color-text-muted);
 }
 
-.status {
-  display: inline-flex;
+.statusItems {
+  display: flex;
   align-items: center;
-  gap: 6px;
-}
-
-.statusDot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--color-text-subtle);
+  gap: var(--space-4);
+  min-width: 0;
 }
 
 .clock {
   font-family: var(--font-mono);
+}
+
+@media (max-width: 720px) {
+  .brandName {
+    display: none;
+  }
+
+  .toolbar {
+    margin-left: var(--space-3);
+    gap: var(--space-2);
+  }
 }

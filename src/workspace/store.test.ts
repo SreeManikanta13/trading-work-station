@@ -1,0 +1,121 @@
+import { STORAGE_KEY, initialWorkspaceData, selectActiveWorkspace, startCrossWindowSync, useWorkspaceStore } from './store';
+import { parseWorkspaceFile, serializeWorkspace } from './transfer';
+
+const store = () => useWorkspaceStore.getState();
+const active = () => selectActiveWorkspace(store());
+
+beforeEach(() => {
+  localStorage.clear();
+  useWorkspaceStore.setState(initialWorkspaceData());
+});
+
+describe('workspace store', () => {
+  it('starts with the default workspaces and Asia Open active', () => {
+    expect(store().workspaces.map((w) => w.name)).toEqual(['Asia Open', 'Quiet Afternoon', 'News Event']);
+    expect(active().name).toBe('Asia Open');
+  });
+
+  it('creates a workspace with a unique name and makes it active', () => {
+    const id = store().createWorkspace('Asia Open');
+    expect(store().activeWorkspaceId).toBe(id);
+    expect(active().name).toBe('Asia Open (2)');
+  });
+
+  it('renames a workspace', () => {
+    store().renameWorkspace(active().id, 'Tokyo Open');
+    expect(active().name).toBe('Tokyo Open');
+  });
+
+  it('switches workspaces and ignores unknown ids', () => {
+    store().switchWorkspace('quiet-afternoon');
+    expect(active().name).toBe('Quiet Afternoon');
+    store().switchWorkspace('does-not-exist');
+    expect(active().name).toBe('Quiet Afternoon');
+  });
+
+  it('duplicates a workspace into an independent copy', () => {
+    const copyId = store().duplicateWorkspace('asia-open');
+    expect(active().id).toBe(copyId);
+    expect(active().name).toBe('Asia Open copy');
+
+    const clusterId = active().clusters[0]?.id ?? '';
+    store().setClusterSymbol(clusterId, 'DOTUSDT');
+    const original = store().workspaces.find((w) => w.id === 'asia-open');
+    expect(original?.clusters[0]?.symbol).toBe('BTCUSDT');
+    expect(active().clusters[0]?.symbol).toBe('DOTUSDT');
+  });
+
+  it('deletes a workspace, activating a neighbour, but never the last one', () => {
+    store().deleteWorkspace('asia-open');
+    expect(store().workspaces).toHaveLength(2);
+    expect(active().name).toBe('Quiet Afternoon');
+    store().deleteWorkspace('quiet-afternoon');
+    store().deleteWorkspace('news-event');
+    expect(store().workspaces).toHaveLength(1);
+  });
+
+  it('changing a cluster symbol updates only that cluster', () => {
+    const [majors, exchange, alts] = active().clusters;
+    store().setClusterSymbol(majors?.id ?? '', 'ETHUSDT');
+    const clusters = active().clusters;
+    expect(clusters.map((c) => c.symbol)).toEqual(['ETHUSDT', exchange?.symbol, alts?.symbol]);
+    // Other workspaces are untouched too.
+    expect(store().workspaces.find((w) => w.id === 'news-event')?.clusters[0]?.symbol).toBe('BTCUSDT');
+  });
+
+  it('creates and renames clusters and adds panels to them in the active workspace', () => {
+    const clusterId = store().createCluster();
+    store().renameCluster(clusterId, 'Scalp');
+    store().addPanel('trades', clusterId, active().screens[0]?.id ?? '');
+    const cluster = active().clusters.find((c) => c.id === clusterId);
+    expect(cluster?.name).toBe('Scalp');
+    expect(active().panels.filter((p) => p.clusterId === clusterId).map((p) => p.type)).toEqual(['trades']);
+  });
+
+  it('imports a workspace with fresh ids and a unique name', () => {
+    const parsed = parseWorkspaceFile(serializeWorkspace(active()));
+    if (!parsed.ok) throw new Error(parsed.error);
+    const id = store().importWorkspace(parsed.workspace);
+    expect(id).not.toBe('asia-open');
+    expect(active().name).toBe('Asia Open (2)');
+    expect(active().panels).toHaveLength(parsed.workspace.panels.length);
+  });
+});
+
+describe('persistence', () => {
+  it('saves to localStorage and restores after a reload', async () => {
+    store().createWorkspace('Night Shift');
+    store().setClusterSymbol(active().clusters[0]?.id ?? '', 'LINKUSDT');
+    expect(localStorage.getItem(STORAGE_KEY)).toContain('Night Shift');
+
+    // Simulate a fresh page load: reset in-memory state (which also persists), restore what
+    // was saved before the "reload", then rehydrate from storage.
+    const saved = localStorage.getItem(STORAGE_KEY) ?? '';
+    useWorkspaceStore.setState(initialWorkspaceData());
+    expect(active().name).toBe('Asia Open');
+    localStorage.setItem(STORAGE_KEY, saved);
+    await useWorkspaceStore.persist.rehydrate();
+
+    expect(active().name).toBe('Night Shift');
+    expect(active().clusters[0]?.symbol).toBe('LINKUSDT');
+  });
+
+  it('falls back to the defaults when stored data is invalid', async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ state: { workspaces: [{ id: 1 }] }, version: 1 }));
+    await useWorkspaceStore.persist.rehydrate();
+    expect(store().workspaces.map((w) => w.name)).toEqual(['Asia Open', 'Quiet Afternoon', 'News Event']);
+  });
+
+  it('applies changes made in another window', () => {
+    const stop = startCrossWindowSync();
+    // Another window changes a cluster symbol and writes the state to localStorage.
+    const otherWindowState = structuredClone(initialWorkspaceData());
+    const cluster = otherWindowState.workspaces[0]?.clusters[0];
+    if (cluster) cluster.symbol = 'ADAUSDT';
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ state: otherWindowState, version: 1 }));
+    window.dispatchEvent(new StorageEvent('storage', { key: STORAGE_KEY }));
+
+    expect(active().clusters[0]?.symbol).toBe('ADAUSDT');
+    stop();
+  });
+});
