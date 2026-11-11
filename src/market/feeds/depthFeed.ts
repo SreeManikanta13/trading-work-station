@@ -3,7 +3,7 @@ import { DepthEventSchema } from '../binance/schemas';
 import type { ConnectionEvent } from '../binance/streamClient';
 import { backoffDelay } from '../backoff';
 import { OrderBookSync } from '../orderBook';
-import type { OrderBookView } from '../types';
+import type { OrderBookSyncReason, OrderBookView } from '../types';
 import { errorMessage, retryDelay } from './errors';
 import type { Feed, FeedContext, FeedSnapshot } from './types';
 
@@ -31,7 +31,8 @@ export class DepthFeed implements Feed {
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private attempt = 0;
   private message: string | null = null;
-  private failed = false;
+  private reason: OrderBookSyncReason = 'initial';
+  private updatedAt: number | null = null;
   private stopped = false;
   /** Snapshot requests made (for diagnostics and tests). */
   snapshotRequests = 0;
@@ -55,7 +56,7 @@ export class DepthFeed implements Feed {
 
   onConnectionEvent(event: ConnectionEvent): void {
     // Events may have been missed while disconnected: never keep showing the old book as live.
-    if (event === 'lost') this.invalidate('Connection lost — waiting to resynchronise');
+    if (event === 'lost') this.invalidate('disconnected', 'Connection lost — book discarded until resynchronised');
   }
 
   snapshot(): FeedSnapshot {
@@ -64,9 +65,24 @@ export class DepthFeed implements Feed {
 
   view(): OrderBookView {
     if (this.book.status === 'synced') {
-      return { status: 'live', ...this.book.top(PUBLISHED_DEPTH), lastUpdateId: this.book.lastUpdateId, message: null };
+      return {
+        status: 'live',
+        ...this.book.top(PUBLISHED_DEPTH),
+        lastUpdateId: this.book.lastUpdateId,
+        syncReason: null,
+        message: null,
+        updatedAt: this.updatedAt,
+      };
     }
-    return { status: this.failed ? 'error' : 'syncing', bids: [], asks: [], lastUpdateId: null, message: this.message };
+    return {
+      status: this.reason === 'snapshot-failed' ? 'error' : 'syncing',
+      bids: [],
+      asks: [],
+      lastUpdateId: null,
+      syncReason: this.reason,
+      message: this.message,
+      updatedAt: null,
+    };
   }
 
   private readonly handleMessage = (raw: unknown): void => {
@@ -78,10 +94,13 @@ export class DepthFeed implements Feed {
     const result = this.book.handleEvent(parsed.data);
     if (result === 'gap') {
       this.resetAttempt();
-      this.message = 'Sequence gap detected — resynchronising';
+      this.reason = 'gap';
+      this.message = 'Missed depth updates (sequence gap) — book discarded, resynchronising';
     }
+    if (result === 'applied') this.updatedAt = Date.now();
     if (this.book.status === 'buffering') this.requestSnapshot();
-    if (result !== 'ignored') this.ctx.markDirty();
+    // A gap invalidates the book: publish at once rather than on the next throttled flush.
+    if (result !== 'ignored') this.ctx.markDirty(result === 'gap');
   };
 
   private requestSnapshot(): void {
@@ -96,10 +115,17 @@ export class DepthFeed implements Feed {
         const result = this.book.applySnapshot(snapshot);
         if (result === 'synced') {
           this.attempt = 0;
-          this.failed = false;
           this.message = null;
-        } else if (result === 'stale' || result === 'gap') {
-          // Snapshot older than the buffered events (or buffer has a gap): fetch a newer one soon.
+          this.updatedAt = Date.now();
+        } else if (result === 'gap') {
+          // The buffered events themselves have a gap: the replayed book was invalid.
+          this.reason = 'gap';
+          this.message = 'Missed depth updates (sequence gap) — book discarded, resynchronising';
+          this.scheduleRetry(backoffDelay(this.attempt++, 250, 5000));
+          this.ctx.markDirty(true);
+          return;
+        } else if (result === 'stale') {
+          // Snapshot older than the buffered events: fetch a newer one soon.
           this.scheduleRetry(backoffDelay(this.attempt++, 250, 5000));
         }
         this.ctx.markDirty();
@@ -107,7 +133,7 @@ export class DepthFeed implements Feed {
       (error: unknown) => {
         if (generation !== this.generation || this.stopped) return;
         this.fetching = false;
-        this.failed = true;
+        this.reason = 'snapshot-failed';
         const delay = retryDelay(error, this.attempt++);
         this.message = `Order book snapshot failed: ${errorMessage(error)}. Retrying in ${Math.ceil(delay / 1000)}s`;
         this.scheduleRetry(delay);
@@ -123,11 +149,12 @@ export class DepthFeed implements Feed {
     }, delay);
   }
 
-  private invalidate(message: string): void {
+  private invalidate(reason: OrderBookSyncReason, message: string): void {
     this.book.invalidate();
     this.resetAttempt();
+    this.reason = reason;
     this.message = message;
-    this.ctx.markDirty();
+    this.ctx.markDirty(true);
   }
 
   /** Abandons any in-flight snapshot or pending retry. */
@@ -135,7 +162,6 @@ export class DepthFeed implements Feed {
     this.generation++;
     this.fetching = false;
     this.attempt = 0;
-    this.failed = false;
     if (this.retryTimer !== null) clearTimeout(this.retryTimer);
     this.retryTimer = null;
   }

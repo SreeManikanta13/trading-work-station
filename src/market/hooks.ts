@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { getMarketData } from './engine';
 import { useMarketDataStore } from './store';
 import { fallbackPrecision, type SymbolPrecision } from './symbols';
-import type { CandleSeries, OrderBookView, Ticker, TradeTape } from './types';
+import type { CandleSeries, ConnectionState, OrderBookView, Ticker, TradeTape } from './types';
 
 /*
  * Each hook registers interest in data with the engine while the component is mounted and reads
@@ -32,4 +32,8 @@ export function useCandles(symbol: string): CandleSeries | undefined {
 
 export function usePrecision(symbol: string): SymbolPrecision {
   return useMarketDataStore((s) => s.precision[symbol]) ?? fallbackPrecision(symbol);
+}
+
+export function useConnection(): ConnectionState {
+  return useMarketDataStore((s) => s.connection);
 }

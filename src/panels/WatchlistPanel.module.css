@@ -11,6 +11,10 @@
   background: var(--color-accent-soft);
 }
 
+.stale td:not(:first-child) {
+  opacity: 0.45;
+}
+
 .symbol {
   font-weight: 600;
 }

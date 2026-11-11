@@ -214,6 +214,43 @@ capped at 5000 levels.
 | REST: 6000 request weight per minute per IP | A cluster symbol costs ~56 weight to start (depth 50 + trades 4 + klines 2). Snapshots are only re-fetched on gaps or reconnects. |
 | HTTP 429 / 418 with `Retry-After` | Global REST cool-down; repeated violations escalate to IP bans. |
 
+### Connection and data status
+
+The status bar shows the **connection**: *Connected* (with host and stream count), *Connecting*,
+*Reconnecting (attempt n)* or *Idle*. "Connected" only means the socket is open. It says nothing
+about whether a panel's data is valid.
+
+Each panel header has a **data status** badge. In narrow panels it shrinks to a coloured dot, and
+the tooltip always explains the state:
+
+| Badge | Meaning |
+| --- | --- |
+| **Live** (green) | Data is synchronised and updates are arriving. |
+| **Loading** (grey) | Waiting for first data or for the connection. |
+| **Syncing** (amber) | Order book only: waiting for snapshot synchronisation. No levels are shown. |
+| **Reconnecting** (amber) | The stream dropped. Order books are cleared; the tape and watchlist are dimmed because their data is from before the drop. |
+| **Stale** (amber) | Connected, but no updates for longer than expected: 10 s for tickers and order books, 15 s for candles, 2 min for trades. The data is dimmed. |
+| **Invalid** (red) | Order book lost sequence (gap): discarded and resynchronising. |
+| **Error** (red) | A request failed; the detail says when it retries. |
+
+An order book is **only Live after a successful snapshot synchronisation**. A connected
+WebSocket is not enough. Invalidation (a gap or a disconnect) is published to the UI immediately,
+bypassing the 250 ms throttle, so an out-of-sync book never stays on screen. Watchlist rows that
+are not updating are dimmed individually. No panel shows placeholder zeros: missing values show
+"—" or a loading message.
+
+### How this is tested
+
+- Unit tests cover the order book synchroniser, every feed, the stream and REST clients, the
+  engine and the status rules (`src/market/**/*.test.ts`).
+- `src/test/liveData.test.tsx` renders the whole app against the real engine, feeds and clients.
+  REST is served from **real Binance responses recorded in `src/test/fixtures/binance.json`**,
+  and WebSocket traffic is Binance-format events through a fake socket. It covers live tickers,
+  Syncing → Live, zero-quantity removal, gap → Invalid → resync, latest-first trades, shared
+  subscriptions between clusters, symbol switches, and Reconnecting → resync.
+- `src/panels/ChartPanel.test.tsx` checks the chart loads history once and then only updates the
+  current candle.
+
 ### Known limitations
 
 - The order book is built from a 1000-level snapshot. Levels outside it are unknown until they change
@@ -243,7 +280,7 @@ Run `npm run dev` and open http://localhost:5173. The status bar shows the conne
 | Persistence | Change anything, reload the page: it is restored. |
 | Multiple monitors | Switch to *News Event*, click ⧉ and open *Secondary* in a new window. Change the *Correlated* cluster's symbol in either window and watch both update. Switching workspace in one window switches all windows. |
 | Export / import | **⋮ → Export as JSON** downloads the workspace. **⋮ → Import from JSON…** loads it as a new workspace (fresh ids, so importing twice is fine). Invalid files show an error. |
-| Live data | The watchlist, charts and trade tape fill with Binance data within a few seconds; order books show *Synchronising…* briefly, then live levels. |
+| Live data | The watchlist, charts and trade tape fill with Binance data within a few seconds. Order books show *Syncing* briefly, then live levels with a green *Live* badge. |
 | Subscriptions | Open DevTools → Network → WS → the stream connection → Messages. Change a cluster's symbol: one `UNSUBSCRIBE` and one `SUBSCRIBE` frame appear. Two panels on the same symbol produce one subscription. |
 | Reconnect | Disconnect the machine's network (e.g. turn Wi‑Fi off) for 10–20 s, then reconnect. The status bar shows *Reconnecting* (immediately, or within 60 s via the silence watchdog), order books show *Synchronising…*, then everything recovers. DevTools' *Offline* mode does not reliably close an open WebSocket, so it is not a good test. |
 

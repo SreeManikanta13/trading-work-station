@@ -1,6 +1,8 @@
 import { SYMBOL_NAMES } from '../market/symbols';
 import { formatCompact, formatFixed, formatPercent } from '../market/format';
-import { usePrecision, useTickers } from '../market/hooks';
+import { isTickerStale } from '../market/dataStatus';
+import { useConnection, usePrecision, useTickers } from '../market/hooks';
+import { useNow } from '../market/useNow';
 import type { Ticker } from '../market/types';
 import type { PanelProps } from './types';
 import table from './table.module.css';
@@ -8,6 +10,8 @@ import styles from './WatchlistPanel.module.css';
 
 export function WatchlistPanel({ symbol, onSymbolSelect }: PanelProps) {
   const tickers = useTickers(SYMBOL_NAMES);
+  const connection = useConnection();
+  const now = useNow();
 
   return (
     <table className={table.table}>
@@ -25,6 +29,7 @@ export function WatchlistPanel({ symbol, onSymbolSelect }: PanelProps) {
             key={name}
             symbol={name}
             ticker={tickers[name]}
+            stale={isTickerStale(tickers[name], connection, now)}
             selected={name === symbol}
             onSelect={() => {
               onSymbolSelect(name);
@@ -39,16 +44,19 @@ export function WatchlistPanel({ symbol, onSymbolSelect }: PanelProps) {
 interface WatchlistRowProps {
   symbol: string;
   ticker: Ticker | undefined;
+  /** Missing, not updating, or the stream is disconnected: shown dimmed. */
+  stale: boolean;
   selected: boolean;
   onSelect: () => void;
 }
 
-function WatchlistRow({ symbol, ticker, selected, onSelect }: WatchlistRowProps) {
+function WatchlistRow({ symbol, ticker, stale, selected, onSelect }: WatchlistRowProps) {
   const { priceDecimals } = usePrecision(symbol);
   const direction = ticker?.changePercent.startsWith('-') ? table.down : table.up;
   return (
     <tr
-      className={`${styles.row} ${selected ? styles.selected : ''}`}
+      className={`${styles.row} ${selected ? styles.selected : ''} ${ticker && stale ? styles.stale : ''}`}
+      title={ticker && stale ? 'Not updating' : undefined}
       aria-selected={selected}
       tabIndex={0}
       onClick={onSelect}

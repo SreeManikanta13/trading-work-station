@@ -141,3 +141,37 @@ describe('MarketDataEngine — publishing', () => {
     expect(store.getState().precision.AVAXUSDT).toEqual({ priceDecimals: 3, quantityDecimals: 2 });
   });
 });
+
+describe('MarketDataEngine — invalidation', () => {
+  it('publishes an invalidated order book immediately, not on the next throttled flush', async () => {
+    const { engine, stream, rest, store } = setup();
+    rest.getDepth.mockReturnValueOnce(Promise.resolve({ lastUpdateId: 10, bids: [['1', '1']], asks: [['2', '1']] }));
+    engine.watchOrderBook('BTCUSDT');
+    stream.push('btcusdt@depth@100ms', depthEvent('BTCUSDT', 10, 11));
+    await vi.advanceTimersByTimeAsync(250);
+    expect(store.getState().orderBooks.BTCUSDT?.status).toBe('live');
+
+    stream.push('btcusdt@depth@100ms', depthEvent('BTCUSDT', 20, 21)); // gap
+    // No timers advanced: the invalid state is already visible.
+    expect(store.getState().orderBooks.BTCUSDT).toMatchObject({ status: 'syncing', syncReason: 'gap', bids: [] });
+  });
+});
+
+describe('MarketDataEngine — dispose', () => {
+  it('cancels pending ticker batches and precision retries, and ignores late responses', async () => {
+    const { engine, rest, store, setState } = setup();
+    rest.getExchangeInfo.mockRejectedValueOnce(new Error('offline'));
+    engine.watchTickers(['BTCUSDT']); // schedules a 50 ms ticker batch and requests precision
+    await vi.advanceTimersByTimeAsync(0); // precision fails → retry scheduled
+    engine.dispose();
+    setState.mockClear();
+
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(rest.getTickers24h).not.toHaveBeenCalled();
+    expect(rest.getExchangeInfo).toHaveBeenCalledTimes(1);
+    expect(setState).not.toHaveBeenCalled();
+    expect(store.getState().precision).toEqual({});
+    engine.watchOrderBook('BTCUSDT')(); // no-op after dispose
+    expect(engine.activeFeedKeys).toEqual([]);
+  });
+});

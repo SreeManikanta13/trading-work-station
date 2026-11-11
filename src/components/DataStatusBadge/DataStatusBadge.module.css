@@ -1,0 +1,71 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: default;
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.badge[data-state='live'] {
+  background: #e7f5ef;
+  color: var(--color-up);
+}
+
+.badge[data-state='syncing'],
+.badge[data-state='reconnecting'],
+.badge[data-state='stale'] {
+  background: #fdf4e3;
+  color: var(--color-warning);
+}
+
+.badge[data-state='invalid'],
+.badge[data-state='error'] {
+  background: #fdf1f2;
+  color: var(--color-down);
+}
+
+.badge[data-state='syncing'] .dot,
+.badge[data-state='reconnecting'] .dot,
+.badge[data-state='loading'] .dot {
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+/* In narrow panel headers only the coloured dot is shown; the label stays in the tooltip/aria-label. */
+@container panel-header (max-width: 380px) {
+  .badge {
+    padding: 0 4px;
+  }
+
+  .label {
+    display: none;
+  }
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot {
+    animation: none !important;
+  }
+}

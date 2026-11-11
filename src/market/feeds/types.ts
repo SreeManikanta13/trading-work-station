@@ -5,8 +5,11 @@ import type { CandleSeries, OrderBookView, Ticker, TradeTape } from '../types';
 export interface FeedContext {
   rest: MarketRestApi;
   stream: MarketStreamApi;
-  /** Tells the engine this feed has new data; the engine publishes it on its next flush. */
-  markDirty: () => void;
+  /**
+   * Tells the engine this feed has new data; the engine publishes it on its next throttled flush.
+   * `immediate` publishes right away: used when data becomes invalid, so it never stays on screen.
+   */
+  markDirty: (immediate?: boolean) => void;
 }
 
 export type FeedSnapshot =

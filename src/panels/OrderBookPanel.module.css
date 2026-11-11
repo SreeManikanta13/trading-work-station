@@ -5,6 +5,10 @@
   font-size: var(--font-size-sm);
 }
 
+.stale {
+  opacity: 0.5;
+}
+
 .row {
   position: relative;
   display: grid;
@@ -22,6 +26,8 @@
 .row > span[role='columnheader'] {
   position: relative;
   text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .row > span[role='cell']:first-of-type,
@@ -47,22 +53,28 @@
 
 .asks {
   flex-direction: column-reverse;
+  background: linear-gradient(to bottom, transparent, rgb(200 51 59 / 3%));
 }
 
+.bids {
+  background: linear-gradient(to top, transparent, rgb(15 138 95 / 3%));
+}
+
+/* Depth bars scale from the right edge; transform animates on the compositor without layout. */
 .depthBar {
   position: absolute;
-  top: 1px;
-  bottom: 1px;
-  right: 0;
+  inset: 1px 0 1px 0;
+  transform-origin: right center;
+  transition: transform 200ms ease-out;
   pointer-events: none;
 }
 
 .bidBar {
-  background: rgb(15 138 95 / 10%);
+  background: rgb(15 138 95 / 12%);
 }
 
 .askBar {
-  background: rgb(200 51 59 / 10%);
+  background: rgb(200 51 59 / 12%);
 }
 
 .bidPrice {
@@ -78,16 +90,34 @@
 }
 
 .spread {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
   flex: none;
-  padding: 2px 6px;
+  padding: 3px 6px;
+  border-top: 1px solid var(--color-border-strong);
+  border-bottom: 1px solid var(--color-border-strong);
   background: var(--color-surface-muted);
-  border-top: 1px solid var(--color-border);
-  border-bottom: 1px solid var(--color-border);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
-  text-align: center;
 }
 
-.mono {
+.mid {
   font-family: var(--font-mono);
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.spreadValue {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .depthBar {
+    transition: none;
+  }
 }

@@ -135,20 +135,23 @@ describe('App', () => {
     expect(within(book).getByText('Synchronising order book…')).toBeInTheDocument();
 
     useMarketDataStore.setState({
+      connection: { status: 'open', host: 'wss://stream.binance.com:9443', streamCount: 5, attempt: 0 },
       orderBooks: {
         BTCUSDT: {
           status: 'live',
           bids: [{ price: '73900.01', quantity: '1.5' }],
           asks: [{ price: '73900.02', quantity: '0.25' }],
           lastUpdateId: 10,
+          syncReason: null,
           message: null,
+          updatedAt: Date.now(),
         },
       },
     });
     rerender(<App />);
     expect(within(book).getByRole('table', { name: 'BTCUSDT order book' })).toBeInTheDocument();
     expect(within(book).getByText('73,900.01')).toBeInTheDocument();
-    expect(within(book).getByText('0.01')).toBeInTheDocument(); // spread
+    expect(within(book).getByText(/Spread 0\.01/)).toBeInTheDocument();
   });
 
   it('moves market data subscriptions when a cluster changes symbol', async () => {

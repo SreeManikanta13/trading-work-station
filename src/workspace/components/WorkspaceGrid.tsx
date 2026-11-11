@@ -82,7 +82,7 @@ function GridPanel({ workspace, panel, screenId }: GridPanelProps) {
 
   const cluster = getCluster(workspace, panel.clusterId);
   if (!cluster) return null;
-  const { component: Body, icon } = PANEL_COMPONENTS[panel.type];
+  const { component: Body, status: Status, icon } = PANEL_COMPONENTS[panel.type];
   const selectSymbol = (symbol: string) => {
     setClusterSymbol(cluster.id, symbol);
   };
@@ -105,6 +105,7 @@ function GridPanel({ workspace, panel, screenId }: GridPanelProps) {
       onRemove={() => {
         removePanel(panel.id);
       }}
+      status={<Status symbol={cluster.symbol} />}
     >
       <Body symbol={cluster.symbol} onSymbolSelect={selectSymbol} />
     </PanelFrame>

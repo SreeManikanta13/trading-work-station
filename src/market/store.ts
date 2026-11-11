@@ -17,7 +17,7 @@ export interface MarketDataState {
 
 export function initialMarketDataState(): MarketDataState {
   return {
-    connection: { status: 'idle', host: null, streamCount: 0 },
+    connection: { status: 'idle', host: null, streamCount: 0, attempt: 0 },
     tickers: {},
     orderBooks: {},
     tradeTapes: {},
