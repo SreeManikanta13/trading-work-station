@@ -49,6 +49,8 @@ export class TradeFeed implements Feed {
 
   onConnectionEvent(event: ConnectionEvent): void {
     if (event === 'lost') {
+      // A history response or retry from before the drop must not mark the tape live again.
+      this.cancelHistory();
       this.status = 'stale';
       this.ctx.markDirty();
     } else if (event === 'reopen') {
@@ -68,10 +70,15 @@ export class TradeFeed implements Feed {
     if (this.status === 'stale' || this.status === 'error') this.status = 'live';
   };
 
-  private loadHistory(): void {
+  private cancelHistory(): void {
+    this.generation++;
     if (this.retryTimer !== null) clearTimeout(this.retryTimer);
     this.retryTimer = null;
-    const generation = ++this.generation;
+  }
+
+  private loadHistory(): void {
+    this.cancelHistory();
+    const generation = this.generation;
     this.ctx.rest.getAggTrades(this.symbol, AGG_TRADES_HISTORY_LIMIT).then(
       (history) => {
         if (this.stopped || generation !== this.generation) return;

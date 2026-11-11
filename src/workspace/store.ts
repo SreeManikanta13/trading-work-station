@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { createJSONStorage, persist } from 'zustand/middleware';
+import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware';
 import { z } from 'zod';
 import { createDefaultWorkspaces } from './defaults';
 import * as model from './model';
@@ -58,60 +58,142 @@ function mergePersisted(persisted: unknown, current: WorkspaceStore): WorkspaceS
   return { ...current, workspaces, activeWorkspaceId: activeExists ? activeWorkspaceId : (workspaces[0]?.id ?? '') };
 }
 
+/*
+ * Cross-window safety: every window persists the whole workspace collection, so a window must
+ * never write back a stale copy. Each mutation therefore starts from the latest persisted state
+ * (which another window may have written moments ago and whose `storage` event may not have been
+ * processed yet), applies the change and persists the result. Our own writes are remembered so
+ * reading the latest state only costs a parse when another window actually wrote.
+ */
+let lastSeenRaw: string | null = null;
+let lastSeenData: WorkspaceData | null = null;
+
+function rememberWrite(raw: string, data: WorkspaceData): void {
+  lastSeenRaw = raw;
+  lastSeenData = data;
+}
+
+/** Latest valid persisted data, or null if there is none (or it is invalid). */
+function readLatestPersisted(): WorkspaceData | null {
+  let raw: string | null;
+  try {
+    raw = localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null;
+  }
+  if (raw === null) return null;
+  if (raw === lastSeenRaw) return lastSeenData;
+  let parsed: WorkspaceData | null = null;
+  try {
+    const result = PersistedSchema.safeParse((JSON.parse(raw) as { state?: unknown }).state);
+    if (result.success) {
+      const { workspaces, activeWorkspaceId } = result.data;
+      parsed = {
+        workspaces,
+        activeWorkspaceId: workspaces.some((ws) => ws.id === activeWorkspaceId) ? activeWorkspaceId : (workspaces[0]?.id ?? ''),
+      };
+    }
+  } catch {
+    parsed = null;
+  }
+  lastSeenRaw = raw;
+  lastSeenData = parsed;
+  return parsed;
+}
+
+const workspaceStorage: PersistStorage<WorkspaceData> = {
+  getItem: (name) => {
+    const raw = localStorage.getItem(name);
+    return raw === null ? null : (JSON.parse(raw) as StorageValue<WorkspaceData>);
+  },
+  setItem: (name, value) => {
+    const raw = JSON.stringify(value);
+    localStorage.setItem(name, raw);
+    rememberWrite(raw, value.state);
+  },
+  removeItem: (name) => {
+    localStorage.removeItem(name);
+  },
+};
+
 export const useWorkspaceStore = create<WorkspaceStore>()(
   persist(
-    (set, get) => {
-      const updateActive = (fn: (ws: Workspace) => Workspace) => {
+    (set) => {
+      /** Applies `fn` to the latest workspace data (this window's or another window's newer write). */
+      const mutate = (fn: (data: WorkspaceData) => WorkspaceData) => {
         set((state) => {
-          const index = state.workspaces.findIndex((ws) => ws.id === state.activeWorkspaceId);
-          const current = state.workspaces[index];
-          if (!current) return state;
-          const next = fn(current);
-          if (next === current) return state;
-          const workspaces = [...state.workspaces];
-          workspaces[index] = next;
-          return { workspaces };
+          const current: WorkspaceData = { workspaces: state.workspaces, activeWorkspaceId: state.activeWorkspaceId };
+          const base = readLatestPersisted() ?? current;
+          const next = fn(base);
+          if (next.workspaces === state.workspaces && next.activeWorkspaceId === state.activeWorkspaceId) return state;
+          return next;
         });
       };
-      const addAndActivate = (ws: Workspace) => {
-        set((state) => ({ workspaces: [...state.workspaces, ws], activeWorkspaceId: ws.id }));
-        return ws.id;
+
+      const updateActive = (fn: (ws: Workspace) => Workspace) => {
+        mutate((data) => {
+          const index = data.workspaces.findIndex((ws) => ws.id === data.activeWorkspaceId);
+          const current = data.workspaces[index];
+          if (!current) return data;
+          const next = fn(current);
+          if (next === current) return data;
+          const workspaces = [...data.workspaces];
+          workspaces[index] = next;
+          return { ...data, workspaces };
+        });
       };
-      const takenNames = () => get().workspaces.map((ws) => ws.name);
+
+      /**
+       * Adds the workspace built from the latest data (null: nothing to add) and makes it active.
+       * Returns the new workspace id, or null.
+       */
+      const addAndActivate = (build: (data: WorkspaceData, takenNames: string[]) => Workspace | null): string | null => {
+        let id: string | null = null;
+        mutate((data) => {
+          const ws = build(data, data.workspaces.map((w) => w.name));
+          if (!ws) return data;
+          id = ws.id;
+          return { workspaces: [...data.workspaces, ws], activeWorkspaceId: ws.id };
+        });
+        return id;
+      };
 
       return {
         ...initialWorkspaceData(),
 
         switchWorkspace: (workspaceId) => {
-          if (get().workspaces.some((ws) => ws.id === workspaceId)) set({ activeWorkspaceId: workspaceId });
+          mutate((data) =>
+            data.workspaces.some((ws) => ws.id === workspaceId) ? { ...data, activeWorkspaceId: workspaceId } : data,
+          );
         },
         createWorkspace: (name) =>
-          addAndActivate(model.createWorkspace(model.uniqueName(name ?? 'New Workspace', takenNames()))),
+          addAndActivate((_, taken) => model.createWorkspace(model.uniqueName(name ?? 'New Workspace', taken))) ?? '',
         renameWorkspace: (workspaceId, name) => {
-          set((state) => ({
-            workspaces: state.workspaces.map((ws) => (ws.id === workspaceId ? model.renameWorkspace(ws, name) : ws)),
+          mutate((data) => ({
+            ...data,
+            workspaces: data.workspaces.map((ws) => (ws.id === workspaceId ? model.renameWorkspace(ws, name) : ws)),
           }));
         },
-        duplicateWorkspace: (workspaceId) => {
-          const source = get().workspaces.find((ws) => ws.id === workspaceId);
-          if (!source) return null;
-          return addAndActivate(model.cloneWithNewIds(source, model.uniqueName(`${source.name} copy`, takenNames())));
-        },
+        duplicateWorkspace: (workspaceId) =>
+          addAndActivate((data, taken) => {
+            const source = data.workspaces.find((ws) => ws.id === workspaceId);
+            return source ? model.cloneWithNewIds(source, model.uniqueName(`${source.name} copy`, taken)) : null;
+          }),
         deleteWorkspace: (workspaceId) => {
-          set((state) => {
-            if (state.workspaces.length <= 1) return state;
-            const index = state.workspaces.findIndex((ws) => ws.id === workspaceId);
-            if (index === -1) return state;
-            const workspaces = state.workspaces.filter((ws) => ws.id !== workspaceId);
+          mutate((data) => {
+            if (data.workspaces.length <= 1) return data;
+            const index = data.workspaces.findIndex((ws) => ws.id === workspaceId);
+            if (index === -1) return data;
+            const workspaces = data.workspaces.filter((ws) => ws.id !== workspaceId);
             const activeWorkspaceId =
-              state.activeWorkspaceId === workspaceId
+              data.activeWorkspaceId === workspaceId
                 ? (workspaces[Math.min(index, workspaces.length - 1)]?.id ?? '')
-                : state.activeWorkspaceId;
+                : data.activeWorkspaceId;
             return { workspaces, activeWorkspaceId };
           });
         },
         importWorkspace: (workspace) =>
-          addAndActivate(model.cloneWithNewIds(workspace, model.uniqueName(workspace.name, takenNames()))),
+          addAndActivate((_, taken) => model.cloneWithNewIds(workspace, model.uniqueName(workspace.name, taken))) ?? '',
         resetToDefaults: () => {
           set(initialWorkspaceData());
         },
@@ -157,7 +239,7 @@ export const useWorkspaceStore = create<WorkspaceStore>()(
     {
       name: STORAGE_KEY,
       version: 1,
-      storage: createJSONStorage(() => localStorage),
+      storage: workspaceStorage,
       partialize: (state): WorkspaceData => ({
         workspaces: state.workspaces,
         activeWorkspaceId: state.activeWorkspaceId,

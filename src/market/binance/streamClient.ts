@@ -1,7 +1,7 @@
 import ReconnectingWebSocket from 'reconnecting-websocket';
 import type { ConnectionState } from '../types';
 import { STREAM_HOSTS } from './config';
-import { ControlResponseSchema, StreamEnvelopeSchema } from './schemas';
+import { ControlErrorSchema, ControlSuccessSchema, StreamEnvelopeSchema } from './schemas';
 
 export type StreamHandler = (data: unknown) => void;
 /** `open`: first connection; `reopen`: connected again after a drop; `lost`: connection dropped. */
@@ -291,13 +291,13 @@ export class BinanceStreamClient implements MarketStreamApi {
       return;
     }
 
-    const control = ControlResponseSchema.safeParse(json);
-    if (control.success) {
-      if (control.data.error) {
-        console.warn(`Binance stream request ${String(control.data.id)} failed: ${control.data.error.msg}`);
-      }
+    const failure = ControlErrorSchema.safeParse(json);
+    if (failure.success) {
+      const { code, msg, id } = failure.data;
+      console.warn(`Binance stream request ${String(id ?? '(no id)')} failed (code ${code}): ${msg}`);
       return;
     }
+    if (ControlSuccessSchema.safeParse(json).success) return;
     this.malformedMessages++;
   };
 

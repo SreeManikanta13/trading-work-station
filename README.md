@@ -53,7 +53,7 @@ npm run dev     # start the dev server at http://localhost:5173
 - **Cluster**: a name, a colour, a selected symbol and the panels linked to it. Changing a cluster's symbol updates every panel in it, on every screen and window. Clusters are independent of each other.
 - **Panel**: watchlist, order book, trade tape or chart. Each panel belongs to one cluster and one screen.
 
-Workspaces are saved to `localStorage` on every change and restored on load. Other open windows pick up changes through the browser `storage` event, which is what keeps clusters in sync across monitors.
+Workspaces are saved to `localStorage` on every change and restored on load. Other open windows pick up changes through the browser `storage` event, which is what keeps clusters in sync across monitors. Every change is applied on top of the latest saved state, so an edit in one window does not overwrite a just-made edit in another window whose `storage` event hasn't been processed yet. Browsers don't make `localStorage` transactional across windows, so truly simultaneous edits (within the same few microseconds) could still race, but in normal use that can't happen.
 
 ## Project structure
 
@@ -276,6 +276,7 @@ Run `npm run dev` and open http://localhost:5173. The status bar shows the conne
 | Add panel to cluster | The **+** on a cluster chip adds a panel of the chosen type to the screen in this window. |
 | Reassign / move / remove panel | Panel **⋮** menu: pick another cluster, move to another screen, or remove. |
 | Move / resize | Drag a panel by its title; resize from the bottom-right corner. Narrow the window to see the 12-column and single-column layouts. |
+| Screen rename | Double-click a screen tab, or focus it and press **F2**. |
 | Workspaces | Switch with the workspace dropdown. **⋮** next to it: new, rename (or double-click the dropdown), duplicate, delete, restore defaults. |
 | Persistence | Change anything, reload the page: it is restored. |
 | Multiple monitors | Switch to *News Event*, click ⧉ and open *Secondary* in a new window. Change the *Correlated* cluster's symbol in either window and watch both update. Switching workspace in one window switches all windows. |

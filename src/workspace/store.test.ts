@@ -119,3 +119,30 @@ describe('persistence', () => {
     stop();
   });
 });
+
+describe('concurrent edits in two windows', () => {
+  it('applies a change on top of another window\'s newer write instead of overwriting it', () => {
+    // Another window renames a cluster in Asia Open and persists, but this window has not
+    // processed the storage event yet.
+    const otherWindow = structuredClone(initialWorkspaceData());
+    const asia = otherWindow.workspaces.find((ws) => ws.id === 'asia-open');
+    const majors = asia?.clusters[0];
+    if (majors) majors.name = 'Renamed elsewhere';
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ state: otherWindow, version: 1 }));
+    expect(active().clusters[0]?.name).toBe('Majors'); // this window is stale
+
+    // This window edits a different cluster.
+    store().setClusterSymbol(active().clusters[1]?.id ?? '', 'ETHUSDT');
+
+    expect(active().clusters[0]?.name).toBe('Renamed elsewhere'); // other window's edit kept
+    expect(active().clusters[1]?.symbol).toBe('ETHUSDT'); // this edit applied
+    const persisted = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as { state: { workspaces: { clusters: { name: string }[] }[] } };
+    expect(persisted.state.workspaces[0]?.clusters[0]?.name).toBe('Renamed elsewhere');
+  });
+
+  it('ignores invalid data written by another window', () => {
+    localStorage.setItem(STORAGE_KEY, '{"state":{"workspaces":"broken"}}');
+    store().renameWorkspace('asia-open', 'Tokyo');
+    expect(active().name).toBe('Tokyo');
+  });
+});

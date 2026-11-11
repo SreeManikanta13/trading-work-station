@@ -182,3 +182,28 @@ describe('App', () => {
     expect(keys()).toEqual(['depth:BNBUSDT', 'depth:ETHUSDT', 'tickers:10', 'trades:ETHUSDT']);
   });
 });
+
+describe('accessibility and menus', () => {
+  it('renames a screen from the keyboard with F2', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    screen.getByRole('tab', { name: /Main/ }).focus();
+    await user.keyboard('{F2}');
+    const input = screen.getByRole('textbox', { name: 'Screen name' });
+    await user.clear(input);
+    await user.type(input, 'Left monitor{Enter}');
+    expect(screen.getByRole('tab', { name: /Left monitor/ })).toBeInTheDocument();
+  });
+
+  it('renders panel menus outside the panel so they cannot be clipped', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const chart = screen.getByRole('region', { name: 'Chart – Alts' });
+    await user.click(within(chart).getByRole('button', { name: 'Chart options' }));
+    const menu = screen.getByRole('menu', { name: 'Chart options' });
+    expect(chart).not.toContainElement(menu);
+    expect(menu.parentElement).toBe(document.body);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+});

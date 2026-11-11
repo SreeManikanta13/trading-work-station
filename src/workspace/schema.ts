@@ -25,7 +25,7 @@ export const GridLayoutsSchema = z.object({ lg: layoutList, md: layoutList, sm: 
 export const ClusterSchema = z.object({
   id,
   name,
-  symbol: z.string().min(1).max(20),
+  symbol: z.string().regex(/^[A-Z0-9]{2,20}$/, 'Expected a Binance symbol such as BTCUSDT'),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
 });
 
@@ -48,6 +48,27 @@ export const WorkspaceSchema = z
     layouts: GridLayoutsSchema,
   })
   .superRefine((ws, ctx) => {
+    // Ids must be unique within each collection: they key React elements and layout items.
+    const reportDuplicates = (path: string, ids: string[]) => {
+      const seen = new Set<string>();
+      ids.forEach((value, index) => {
+        if (seen.has(value)) ctx.addIssue({ code: 'custom', path: [path, index], message: `Duplicate id "${value}"` });
+        seen.add(value);
+      });
+    };
+    reportDuplicates('screens', ws.screens.map((s) => s.id));
+    reportDuplicates('clusters', ws.clusters.map((c) => c.id));
+    reportDuplicates('panels', ws.panels.map((p) => p.id));
+    for (const bp of BREAKPOINTS) {
+      const seen = new Set<string>();
+      ws.layouts[bp].forEach((item, index) => {
+        if (seen.has(item.i)) {
+          ctx.addIssue({ code: 'custom', path: ['layouts', bp, index], message: `Duplicate layout item "${item.i}"` });
+        }
+        seen.add(item.i);
+      });
+    }
+
     const clusterIds = new Set(ws.clusters.map((c) => c.id));
     const screenIds = new Set(ws.screens.map((s) => s.id));
     ws.panels.forEach((panel, index) => {

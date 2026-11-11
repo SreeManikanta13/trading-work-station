@@ -208,3 +208,25 @@ describe('uniqueName', () => {
     expect(uniqueName('Desk', ['Desk', 'Desk (2)'])).toBe('Desk (3)');
   });
 });
+
+describe('uniqueName length limit', () => {
+  it('never exceeds the 60-character limit, keeping the counter', () => {
+    const long = 'x'.repeat(60);
+    const second = uniqueName(long, [long]);
+    expect(second).toHaveLength(60);
+    expect(second.endsWith(' (2)')).toBe(true);
+    const third = uniqueName(long, [long, second]);
+    expect(third.endsWith(' (3)')).toBe(true);
+    expect(uniqueName(`${long} copy`, []).length).toBeLessThanOrEqual(60);
+  });
+
+  it('keeps clusters valid when a long name is taken', () => {
+    const ws = createWorkspace('Desk');
+    const long = 'C'.repeat(60);
+    const first = addCluster(ws, long).workspace;
+    const { workspace, cluster } = addCluster(first, long);
+    expect(cluster.name).toHaveLength(60);
+    expect(cluster.name).not.toBe(long);
+    expect(WorkspaceSchema.safeParse(workspace).success).toBe(true);
+  });
+});

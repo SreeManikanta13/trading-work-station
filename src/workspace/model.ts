@@ -10,15 +10,23 @@ import { GRID_COLS, PANEL_META, bottomOf, deriveLayouts, toLayoutItem } from './
 export const CLUSTER_COLORS = ['#2563eb', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#4d7c0f', '#9333ea', '#475569'] as const;
 
 function cleanName(name: string): string | null {
-  const trimmed = name.trim().slice(0, 60);
+  const trimmed = name.trim().slice(0, MAX_NAME_LENGTH);
   return trimmed.length > 0 ? trimmed : null;
 }
 
-/** Returns `base`, or `base (2)`, `base (3)`… if the name is taken. */
+/** Names are limited to this many characters by the schema. */
+export const MAX_NAME_LENGTH = 60;
+
+/**
+ * Returns `base`, or `base (2)`, `base (3)`… if the name is taken. The base is shortened as needed
+ * so the result, including the counter, never exceeds MAX_NAME_LENGTH.
+ */
 export function uniqueName(base: string, taken: readonly string[]): string {
-  if (!taken.includes(base)) return base;
+  const clean = base.trim().slice(0, MAX_NAME_LENGTH).trimEnd() || 'Untitled';
+  if (!taken.includes(clean)) return clean;
   for (let n = 2; ; n++) {
-    const candidate = `${base} (${n})`;
+    const suffix = ` (${n})`;
+    const candidate = `${clean.slice(0, MAX_NAME_LENGTH - suffix.length).trimEnd()}${suffix}`;
     if (!taken.includes(candidate)) return candidate;
   }
 }

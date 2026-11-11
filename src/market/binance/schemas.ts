@@ -99,12 +99,15 @@ export const KlineEventSchema = z.object({
 
 /** Combined-stream envelope: {"stream": "<name>", "data": <payload>}. */
 export const StreamEnvelopeSchema = z.object({ stream: z.string(), data: z.unknown() });
-/** Response to SUBSCRIBE / UNSUBSCRIBE: {"result": null, "id": 1} or {"error": {...}, "id": 1}. */
-export const ControlResponseSchema = z.object({
-  id: z.union([z.number(), z.string(), z.null()]),
-  result: z.unknown().optional(),
-  error: z.object({ code: z.number(), msg: z.string() }).optional(),
-});
+const requestId = z.union([z.number(), z.string(), z.null()]);
+
+/**
+ * Responses to control requests (SUBSCRIBE / UNSUBSCRIBE …), as documented in
+ * web-socket-streams.md: success is {"result": null, "id": 1}; errors are top-level
+ * {"code": 2, "msg": "…", "id": 1}, where `id` is not always present.
+ */
+export const ControlSuccessSchema = z.object({ result: z.unknown(), id: requestId });
+export const ControlErrorSchema = z.object({ code: z.number(), msg: z.string(), id: requestId.optional() });
 
 export type DepthSnapshot = z.infer<typeof DepthSnapshotSchema>;
 export type DepthEvent = z.infer<typeof DepthEventSchema>;
