@@ -26,7 +26,7 @@ export interface DepthSnapshotData {
   asks: readonly (readonly [string, string])[];
 }
 
-export type SyncStatus = 'buffering' | 'synced';
+type SyncStatus = 'buffering' | 'synced';
 
 interface Level {
   quantity: string;
@@ -39,7 +39,7 @@ interface Level {
  * - `ignored`: the event is older than the book (duplicate or already covered by the snapshot).
  * - `gap`: events were missed; the book was discarded and a new snapshot is needed.
  */
-export type EventResult = 'buffered' | 'applied' | 'ignored' | 'gap';
+type EventResult = 'buffered' | 'applied' | 'ignored' | 'gap';
 
 /**
  * - `synced`: the book is live.
@@ -47,7 +47,7 @@ export type EventResult = 'buffered' | 'applied' | 'ignored' | 'gap';
  * - `gap`: the buffered events themselves contain a gap; fetch another snapshot.
  * - `ignored`: not waiting for a snapshot.
  */
-export type SnapshotResult = 'synced' | 'stale' | 'gap' | 'ignored';
+type SnapshotResult = 'synced' | 'stale' | 'gap' | 'ignored';
 
 interface OrderBookSyncOptions {
   /** Maximum buffered events while waiting for a snapshot; the oldest are dropped first. */

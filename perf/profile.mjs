@@ -1,10 +1,14 @@
 /**
  * CPU profile of the busy scenario (PERF.md): runs the simulator, records a V8 CPU profile for
  * `--seconds`, and prints the functions with the most self time.
- *   npm run build && npx vite preview --port 4173 &   then   node perf/profile.mjs --seconds=15
+ *   npm run perf:profile -- --seconds=15 [--cpu=4]
+ * Builds and serves the app automatically unless --url is given. For readable function names,
+ * profile an unminified build: `npx vite build --minify false --outDir dist-profile`, serve it
+ * with `npx vite preview --outDir dist-profile`, and pass its --url.
  */
 import { chromium } from 'playwright';
 import { writeFileSync } from 'node:fs';
+import { startApp } from './server.mjs';
 import { Simulator } from './simulator.mjs';
 import { busyWorkspace } from './workspaces.mjs';
 
@@ -16,7 +20,8 @@ const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
 await sim.attach(page);
 const ws = busyWorkspace();
 await page.addInitScript((state) => localStorage.setItem('market-workstation:workspaces', JSON.stringify({ state, version: 1 })), { workspaces: [ws], activeWorkspaceId: ws.id });
-await page.goto(args.url ?? 'http://localhost:4173/');
+const app = args.url ? null : await startApp({ mode: 'preview' });
+await page.goto(args.url ?? app.url);
 await page.waitForTimeout(6000);
 const cdp = await page.context().newCDPSession(page);
 if (Number(args.cpu ?? 1) > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(args.cpu) });
@@ -70,4 +75,5 @@ for (const [k, v] of [...self.entries()].sort((a, b) => b[1] - a[1]).slice(0, Nu
 }
 sim.stop();
 await browser.close();
+await app?.close();
 process.exit(0);

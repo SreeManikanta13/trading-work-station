@@ -3,7 +3,7 @@ export interface SymbolPrecision {
   quantityDecimals: number;
 }
 
-export interface SymbolInfo extends SymbolPrecision {
+interface SymbolInfo extends SymbolPrecision {
   symbol: string;
   base: string;
   quote: string;

@@ -7,7 +7,7 @@ export const GRID_COLS: Record<Breakpoint, number> = { lg: 24, md: 12, sm: 1 };
 export const GRID_ROW_HEIGHT = 20;
 export const GRID_MARGIN = [6, 6] as const;
 
-export interface PanelMeta {
+interface PanelMeta {
   label: string;
   /** Default size in `lg` grid units. */
   defaultSize: { w: number; h: number };

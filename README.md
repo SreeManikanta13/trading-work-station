@@ -12,9 +12,12 @@ A browser-based market monitoring workstation. Frontend-only: there is no backen
 ## Getting started
 
 ```bash
-npm ci          # install exact versions from package-lock.json
-npm run dev     # start the dev server at http://localhost:5173
+npm install && npm run dev
 ```
+
+Then open http://localhost:5173. That's the whole application: there is no backend and no second
+process; the browser connects to Binance directly. `npm install` uses the committed
+`package-lock.json` (use `npm ci` instead for a strictly reproducible install).
 
 ## Scripts
 
@@ -28,7 +31,9 @@ npm run dev     # start the dev server at http://localhost:5173
 | `npm test`           | Run the test suite once                       |
 | `npm run test:watch` | Run tests in watch mode                       |
 | `npm run bench`      | Order book / message-processing micro-benchmarks |
-| `npm run perf`       | Browser load test against a running preview build (see [PERF.md](PERF.md)) |
+| `npm run perf`       | Browser load test with a simulated market; builds and serves the app itself (see [PERF.md](PERF.md)) |
+| `npm run perf:profile` | CPU profile + browser trace of the load-test workload |
+| `npm run live-check` | End-to-end check against **real** Binance data (see [Verifying live data](#verifying-live-data)) |
 
 ## Tech stack
 
@@ -57,29 +62,63 @@ npm run dev     # start the dev server at http://localhost:5173
 
 Workspaces are saved to `localStorage` on every change and restored on load. Other open windows pick up changes through the browser `storage` event, which is what keeps clusters in sync across monitors. Every change is applied on top of the latest saved state, so an edit in one window does not overwrite a just-made edit in another window whose `storage` event hasn't been processed yet. Browsers don't make `localStorage` transactional across windows, so truly simultaneous edits (within the same few microseconds) could still race, but in normal use that can't happen.
 
+## Architecture
+
+```
+ Binance Spot (public, production)
+   REST  data-api.binance.vision ──┐        WebSocket  stream.binance.com:9443
+                                   │                   (fallback data-stream.binance.vision)
+                                   ▼                              ▼
+             market/binance/restClient.ts          market/binance/streamClient.ts
+             (Axios, Zod-validated, host failover,  (reconnecting-websocket, one combined
+              429/418 cool-down)                     stream, ref-counted SUBSCRIBE/UNSUBSCRIBE)
+                                   └──────────┬───────────────────┘
+                                              ▼
+              market/feeds/*  one feed per (data type, symbol): ticker, depth (OrderBookSync),
+                              trades, klines. Every message is processed as it arrives.
+                                              ▼
+              market/engine.ts  reference-counts feeds for all panels, publishes changed data
+                                to Zustand at most every 250 ms (invalid books immediately)
+                                              ▼
+              market/store.ts (Zustand) ──▶ panels/* (hooks subscribe + read; status badges)
+                                              ▲
+              workspace/store.ts (Zustand, localStorage, cross-window sync) ──▶ which panels
+              exist, which cluster/symbol each follows, layouts per screen
+```
+
+- **The UI doesn't talk to the network.** Panels call hooks such as `useOrderBook(symbol)`, which
+  register interest with the engine while the panel is mounted and read the published data from the
+  market store. The engine and feeds don't depend on React.
+- **Workspace state is separate from market data.** It defines which panels exist and which
+  symbol they follow: a cluster's symbol drives every panel in it. That state is validated (Zod),
+  persisted to `localStorage`, and synchronised between browser windows (one window per screen).
+- **Order books follow Binance's snapshot + diff-depth procedure** in a pure, unit-tested class
+  (`market/orderBook.ts`); see [Order book synchronisation](#order-book-synchronisation).
+
 ## Project structure
 
 ```
 src/
   App.tsx                 Shell wiring: toolbar, cluster bar, grid for this window's screen
-  components/             Generic UI (AppShell, DropdownMenu, RenameInput, SymbolSelect)
+  components/             Generic UI (AppShell, DropdownMenu, RenameInput, SymbolSelect,
+                          ConnectionIndicator, DataStatusBadge, PanelMessage)
   market/
-    binance/              Binance endpoints, Zod schemas, REST client (Axios), stream client (WebSocket)
-    feeds/                One feed per data type and symbol: ticker, depth, trades, klines
-    orderBook.ts          Order book snapshot + diff-depth synchronisation (pure, no I/O)
+    binance/              Endpoints, Zod schemas, REST client (Axios), stream client (WebSocket)
+    feeds/                Ticker, depth, trade and kline feeds
+    orderBook.ts          Snapshot + diff-depth synchronisation (pure, no I/O)
     engine.ts             Reference-counted feeds, throttled publishing to the store
+    dataStatus.ts         Live / stale / reconnecting / invalid / error rules
+    delayTracker.ts       Detects late (backlogged) stream data from event times
     store.ts, hooks.ts    Zustand store read by the UI; hooks that register interest in data
-  panels/                 Panel frame and the four panel bodies; registry maps type → component
-  workspace/
-    schema.ts             Zod schemas: the source of truth for workspace types and validation
-    model.ts              Pure workspace / cluster / panel operations
-    grid.ts               Grid breakpoints, panel sizes, responsive layout derivation
-    defaults.ts           Default workspaces
-    store.ts              Zustand store, localStorage persistence, cross-window sync
-    transfer.ts           JSON export / import
-    components/           Workspace menu, screen tabs, cluster bar, panel grid
-  styles/global.css       Theme tokens (CSS variables) and base styles
-  test/setup.ts           Vitest setup
+  panels/                 Panel frame, the four panels, status badges, visible-row measuring
+  workspace/              Schema, pure model, defaults, store (persistence, cross-window sync),
+                          JSON transfer, grid layout helpers, workspace UI components
+  styles/global.css       Light theme tokens and base styles
+  test/                   Test setup, fakes, end-to-end panel tests, recorded Binance fixtures
+perf/                     Load test + simulated Binance server, profiler, live check (Playwright)
+PERF.md                   Performance method and measured results
+agent-sessions/           Claude Code session exports (see its README)
+CLAUDE.md                 Conventions for AI-agent sessions (branch naming, merge workflow)
 ```
 
 Tests sit next to the code they cover as `*.test.ts(x)`.
@@ -218,8 +257,9 @@ capped at 5000 levels.
 
 ### Connection and data status
 
-The status bar shows the **connection**: *Connected* (with host and stream count), *Connecting*,
-*Reconnecting (attempt n)* or *Idle*. "Connected" only means the socket is open. It says nothing
+The status bar shows the **connection**: *Connected* (with host and stream count), *Connecting*
+(with the attempt number when retrying), *Can't reach … — retrying* (after 3 failed first-connection
+attempts), *Reconnecting (attempt n)* or *Idle*. "Connected" only means the socket is open. It says nothing
 about whether a panel's data is valid.
 
 Each panel header has a **data status** badge. In narrow panels it shrinks to a coloured dot, and
@@ -233,12 +273,13 @@ the tooltip always explains the state:
 | **Reconnecting** (amber) | The stream dropped. Order books are cleared; the tape and watchlist are dimmed because their data is from before the drop. |
 | **Stale** (amber) | Connected, but no updates for longer than expected: 10 s for tickers and order books, 15 s for candles, 2 min for trades. The data is dimmed. |
 | **Invalid** (red) | Order book lost sequence (gap): discarded and resynchronising. |
-| **Error** (red) | A request failed; the detail says when it retries. |
+| **Error** (red) | A request failed, or the stream could not be reached after 3 attempts; the detail says it is retrying. |
 
 An order book is **only Live after a successful snapshot synchronisation**. A connected
 WebSocket is not enough. Invalidation (a gap or a disconnect) is published to the UI immediately,
 bypassing the 250 ms throttle, so an out-of-sync book never stays on screen. Watchlist rows that
-are not updating are dimmed individually. No panel shows placeholder zeros: missing values show
+are not updating are dimmed individually. Trades and candles loaded from REST before the stream is
+live (or while reconnecting or stale) are dimmed too. No panel shows placeholder zeros: missing values show
 "—" or a loading message.
 
 ### How this is tested
@@ -261,10 +302,11 @@ are not updating are dimmed individually. No panel shows placeholder zeros: miss
 - 24h figures are a rolling 24-hour window, not the UTC day. Times are shown in UTC.
 - After a long disconnect, only the last 100 aggregate trades are backfilled, so the tape can have a gap.
 - The watchlist is a fixed list of 10 USDT pairs. The fallback precision is replaced by exchangeInfo values once loaded.
-- Binance restricts access from some jurisdictions; where the hosts are blocked, no data is shown.
-- Live WebSocket behaviour was not verified in the development container used to build this
-  (its proxy does not allow WebSocket connections). REST was verified against production. The
-  stream and synchronisation logic is covered by unit tests with Binance-format payloads.
+- Binance restricts access from some jurisdictions; where the hosts are blocked, no data is shown
+  (the status bar then says it can't reach the stream, and panels show Error).
+- Only one chart interval (1 minute). No drawing tools or indicators.
+- Multi-window: each window has its own connection; truly simultaneous edits in two windows could
+  still race (see Concepts).
 
 ## Performance
 
@@ -280,10 +322,42 @@ How the UI stays responsive under load, and what was measured, is in [PERF.md](P
 - Data that arrives late (a processing or network backlog) is detected from Binance event times
   and shown as Stale ("delayed").
 
+## Verifying live data
+
+```bash
+npm run live-check
+```
+
+This starts the dev server, opens the default workspace in headless Chromium and connects to the
+**real** Binance Spot streams. It passes only if every order book reaches *Live* through snapshot
+synchronisation and stays Live, each book's update id keeps advancing, best bid < best ask, the
+top of book matches Binance's REST `bookTicker` fetched at the same moment (within 0.5%), and the
+watchlist, trade tape and charts are Live. It needs Playwright's Chromium
+(`npx playwright install chromium`).
+
+Last run (2026-11-11, 20 s window): both books (BTCUSDT, BNBUSDT) Live and matching `bookTicker`
+exactly (0% deviation), BTCUSDT applied 11,643 update ids with **one snapshot per book** (no gaps),
+≈34 stream messages/s. On that network `stream.binance.com:9443` was not reachable, so the client
+fell back to `data-stream.binance.vision` as designed (≈14 s to Live, including the failed attempts).
+
+## Project status
+
+All requested functionality is implemented, tested and verified against live Binance data.
+Things that are incomplete or limited, rather than hidden:
+
+- **30+ panels on slow machines** are not smooth (14 fps at 4× CPU throttling; see PERF.md). The
+  tested busy setup (10 symbols, 3 clusters with book, tape and chart) stays responsive.
+- **Performance figures come from a simulated market** (to control load and check integrity
+  exactly); live behaviour is covered by `npm run live-check`, which checks correctness, not speed.
+- **Not tested:** Firefox and Safari, real multi-monitor hardware, sessions lasting hours.
+- **Watchlist symbols are fixed** (10 USDT pairs); clusters can use any of them.
+- `npm audit` reports moderate advisories in **dev-only** lint tooling (ESLint's `minimatch`);
+  production dependencies have none.
+
 ## Manual testing
 
 
-Run `npm run dev` and open http://localhost:5173. The status bar shows the connection (*Live · stream.binance.com · N streams*).
+Run `npm install && npm run dev` and open http://localhost:5173. The status bar shows the connection (*Connected · stream.binance.com · N streams*).
 
 | What | How |
 | --- | --- |
@@ -296,8 +370,8 @@ Run `npm run dev` and open http://localhost:5173. The status bar shows the conne
 | Workspaces | Switch with the workspace dropdown. **⋮** next to it: new, rename (or double-click the dropdown), duplicate, delete, restore defaults. |
 | Persistence | Change anything, reload the page: it is restored. |
 | Multiple monitors | Switch to *News Event*, click ⧉ and open *Secondary* in a new window. Change the *Correlated* cluster's symbol in either window and watch both update. Switching workspace in one window switches all windows. |
-| Export / import | **⋮ → Export as JSON** downloads the workspace. **⋮ → Import from JSON…** loads it as a new workspace (fresh ids, so importing twice is fine). Invalid files show an error. |
-| Live data | The watchlist, charts and trade tape fill with Binance data within a few seconds. Order books show *Syncing* briefly, then live levels with a green *Live* badge. |
+| Export / import | **⋮ → Export as JSON** downloads the workspace. **⋮ → Import from JSON…** loads it as a new workspace (fresh ids, so importing twice is fine). Files are validated before use (size, JSON, schema, unique ids, cluster/screen references, symbol format) and layouts are repaired; invalid files show an error and change nothing. |
+| Live data | The watchlist, charts and trade tape fill with Binance data within a few seconds. Order books show *Syncing* briefly, then live levels with a green *Live* badge. `npm run live-check` automates this. |
 | Subscriptions | Open DevTools → Network → WS → the stream connection → Messages. Change a cluster's symbol: one `UNSUBSCRIBE` and one `SUBSCRIBE` frame appear. Two panels on the same symbol produce one subscription. |
 | Reconnect | Disconnect the machine's network (e.g. turn Wi‑Fi off) for 10–20 s, then reconnect. The status bar shows *Reconnecting* (immediately, or within 60 s via the silence watchdog), order books show *Synchronising…*, then everything recovers. DevTools' *Offline* mode does not reliably close an open WebSocket, so it is not a good test. |
 
