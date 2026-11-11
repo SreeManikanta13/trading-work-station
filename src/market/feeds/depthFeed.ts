@@ -91,6 +91,7 @@ export class DepthFeed implements Feed {
       this.malformedEvents++;
       return;
     }
+    this.ctx.observeEventTime(parsed.data.E);
     const result = this.book.handleEvent(parsed.data);
     if (result === 'gap') {
       this.resetAttempt();

@@ -15,7 +15,7 @@ function setup(history: KlineRest[]) {
   const stream = new FakeStream();
   const api = fakeRest();
   api.getKlines.mockResolvedValue(history);
-  const feed = new KlineFeed('BTCUSDT', { rest: api, stream, markDirty: vi.fn() });
+  const feed = new KlineFeed('BTCUSDT', { rest: api, stream, markDirty: vi.fn(), observeEventTime: vi.fn() });
   feed.start();
   const series = () => {
     const snap = feed.snapshot();
@@ -77,7 +77,7 @@ describe('KlineFeed — reloads and connection loss', () => {
     const api = fakeRest();
     const pending: ((value: KlineRest[]) => void)[] = [];
     api.getKlines.mockImplementation(() => new Promise((resolve) => { pending.push(resolve); }));
-    const feed = new KlineFeed('BTCUSDT', { rest: api, stream, markDirty: vi.fn() });
+    const feed = new KlineFeed('BTCUSDT', { rest: api, stream, markDirty: vi.fn(), observeEventTime: vi.fn() });
     feed.start();
     const series = () => {
       const snap = feed.snapshot();

@@ -13,6 +13,7 @@ import {
 import { PanelMessage } from '../components/PanelMessage/PanelMessage';
 import { useCandles, usePrecision } from '../market/hooks';
 import type { Candle } from '../market/types';
+import { countRender } from '../renderCounter';
 import type { PanelProps } from './types';
 import styles from './ChartPanel.module.css';
 
@@ -44,6 +45,7 @@ export function ChartPanel({ symbol }: PanelProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const handlesRef = useRef<ChartHandles | null>(null);
   const renderedRef = useRef<Rendered | null>(null);
+  countRender(`Chart:${symbol}`);
   const series = useCandles(symbol);
   const { priceDecimals } = usePrecision(symbol);
   const hasData = (series?.candles.length ?? 0) > 0;

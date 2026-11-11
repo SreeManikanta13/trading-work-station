@@ -10,6 +10,8 @@ export interface FeedContext {
    * `immediate` publishes right away: used when data becomes invalid, so it never stays on screen.
    */
   markDirty: (immediate?: boolean) => void;
+  /** Reports a Binance event time (ms) so the engine can detect delayed processing. */
+  observeEventTime: (eventTime: number) => void;
 }
 
 export type FeedSnapshot =

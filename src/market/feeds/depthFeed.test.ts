@@ -26,7 +26,7 @@ function setup() {
     return d.promise;
   });
   const markDirty = vi.fn();
-  const feed = new DepthFeed('BTCUSDT', { rest, stream, markDirty });
+  const feed = new DepthFeed('BTCUSDT', { rest, stream, markDirty, observeEventTime: vi.fn() });
   feed.start();
   return { feed, stream, rest, snapshots, markDirty };
 }

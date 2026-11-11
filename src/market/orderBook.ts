@@ -28,6 +28,11 @@ export interface DepthSnapshotData {
 
 export type SyncStatus = 'buffering' | 'synced';
 
+interface Level {
+  quantity: string;
+  value: number;
+}
+
 /**
  * - `buffered`: waiting for a snapshot; the event was stored.
  * - `applied`: the event updated the book.
@@ -64,8 +69,9 @@ export class OrderBookSync {
   private statusValue: SyncStatus = 'buffering';
   private updateId: number | null = null;
   private buffer: DepthUpdate[] = [];
-  private readonly bids = new Map<string, string>();
-  private readonly asks = new Map<string, string>();
+  /** price key → level; the numeric price is kept so publishing never re-parses prices. */
+  private readonly bids = new Map<string, Level>();
+  private readonly asks = new Map<string, Level>();
   private readonly maxBufferedEvents: number;
   private readonly maxLevelsPerSide: number;
 
@@ -151,7 +157,7 @@ export class OrderBookSync {
   /** Best `depth` levels per side: bids high→low, asks low→high. Empty unless synced. */
   top(depth: number): { bids: BookLevel[]; asks: BookLevel[] } {
     if (this.statusValue !== 'synced') return { bids: [], asks: [] };
-    return { bids: this.sorted(this.bids, 'desc').slice(0, depth), asks: this.sorted(this.asks, 'asc').slice(0, depth) };
+    return { bids: best(this.bids, depth, true), asks: best(this.asks, depth, false) };
   }
 
   levelCount(): { bids: number; asks: number } {
@@ -165,28 +171,47 @@ export class OrderBookSync {
     if (this.bids.size > this.maxLevelsPerSide || this.asks.size > this.maxLevelsPerSide) this.prune();
   }
 
-  private setLevels(side: Map<string, string>, levels: readonly (readonly [string, string])[]): void {
+  private setLevels(side: Map<string, Level>, levels: readonly (readonly [string, string])[]): void {
     for (const [price, quantity] of levels) {
       // Normalise the key so "100.10" and "100.1000" refer to the same level.
       const key = normalizePrice(price);
       if (isZero(quantity)) side.delete(key);
-      else side.set(key, quantity);
+      else side.set(key, { quantity, value: Number(key) });
     }
-  }
-
-  private sorted(side: Map<string, string>, order: 'asc' | 'desc'): BookLevel[] {
-    const levels = [...side].map(([price, quantity]) => ({ price, quantity }));
-    levels.sort((a, b) => (order === 'asc' ? Number(a.price) - Number(b.price) : Number(b.price) - Number(a.price)));
-    return levels;
   }
 
   private prune(): void {
-    for (const [side, order] of [
-      [this.bids, 'desc'],
-      [this.asks, 'asc'],
+    for (const [side, descending] of [
+      [this.bids, true],
+      [this.asks, false],
     ] as const) {
       if (side.size <= this.maxLevelsPerSide) continue;
-      for (const level of this.sorted(side, order).slice(this.maxLevelsPerSide)) side.delete(level.price);
+      const ordered = [...side].sort((a, b) => (descending ? b[1].value - a[1].value : a[1].value - b[1].value));
+      for (const [price] of ordered.slice(this.maxLevelsPerSide)) side.delete(price);
     }
   }
+}
+
+/**
+ * The best `n` levels of one side in a single pass (top-k selection with binary insertion), instead
+ * of sorting the whole side, which can hold thousands of levels, on every publish.
+ */
+function best(side: Map<string, Level>, n: number, descending: boolean): BookLevel[] {
+  const picked: { price: string; level: Level }[] = [];
+  const better = (a: number, b: number) => (descending ? a > b : a < b);
+  for (const [price, level] of side) {
+    const worst = picked[picked.length - 1];
+    if (picked.length === n && worst && !better(level.value, worst.level.value)) continue;
+    let lo = 0;
+    let hi = picked.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      const candidate = picked[mid];
+      if (candidate && better(candidate.level.value, level.value)) lo = mid + 1;
+      else hi = mid;
+    }
+    picked.splice(lo, 0, { price, level });
+    if (picked.length > n) picked.pop();
+  }
+  return picked.map(({ price, level }) => ({ price, quantity: level.quantity }));
 }

@@ -6,6 +6,7 @@ coverage
 .DS_Store
 .vite
 .env.local
+dist-profile
 
 # Agent session exports must never be ignored (see agent-sessions/README.md)
 !agent-sessions/

@@ -110,4 +110,6 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  /* Updates inside one panel never trigger layout or paint outside it. */
+  contain: strict;
 }

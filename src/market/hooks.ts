@@ -34,6 +34,10 @@ export function usePrecision(symbol: string): SymbolPrecision {
   return useMarketDataStore((s) => s.precision[symbol]) ?? fallbackPrecision(symbol);
 }
 
+export function useStreamDelay(): number {
+  return useMarketDataStore((s) => s.streamDelayMs);
+}
+
 export function useConnection(): ConnectionState {
   return useMarketDataStore((s) => s.connection);
 }

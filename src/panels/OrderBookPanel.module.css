@@ -60,12 +60,15 @@
   background: linear-gradient(to top, transparent, rgb(15 138 95 / 3%));
 }
 
-/* Depth bars scale from the right edge; transform animates on the compositor without layout. */
+/*
+ * Depth bars scale from the right edge (transform: no layout). No CSS transition: with ~50 bars
+ * per book updated several times a second, transitions kept the main thread painting constantly
+ * (measured, see PERF.md).
+ */
 .depthBar {
   position: absolute;
   inset: 1px 0 1px 0;
   transform-origin: right center;
-  transition: transform 200ms ease-out;
   pointer-events: none;
 }
 
@@ -116,8 +119,3 @@
   text-overflow: ellipsis;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .depthBar {
-    transition: none;
-  }
-}
