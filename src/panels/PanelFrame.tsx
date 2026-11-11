@@ -19,6 +19,8 @@ interface PanelFrameProps {
   onClusterChange: (clusterId: string) => void;
   onMoveToScreen: (screenId: string) => void;
   onRemove: () => void;
+  /** Data-status badge shown next to the title. */
+  status?: ReactNode;
   children: ReactNode;
 }
 
@@ -33,6 +35,7 @@ export function PanelFrame({
   onClusterChange,
   onMoveToScreen,
   onRemove,
+  status,
   children,
 }: PanelFrameProps) {
   const otherScreens = screens.filter((screen) => screen.id !== screenId);
@@ -78,6 +81,7 @@ export function PanelFrame({
           <Icon size={13} aria-hidden="true" />
           <span className={styles.title}>{title}</span>
         </div>
+        {status}
         <SymbolSelect compact value={cluster.symbol} onChange={onSymbolChange} label={`${title} symbol`} />
         <span className={styles.cluster} title={`Cluster: ${cluster.name}`}>
           <span className={styles.clusterDot} style={{ background: cluster.color }} aria-hidden="true" />

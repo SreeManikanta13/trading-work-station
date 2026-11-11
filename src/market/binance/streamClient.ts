@@ -65,6 +65,7 @@ export class BinanceStreamClient implements MarketStreamApi {
   private hostIndex = 0;
   private failedAttempts = 0;
   private attemptCount = 0;
+  private hasAttempted = false;
   private attemptOpened = false;
   private reconcileScheduled = false;
   private sendQueue: string[] = [];
@@ -169,12 +170,14 @@ export class BinanceStreamClient implements MarketStreamApi {
 
   private openSocket(): void {
     this.attemptCount = 0;
+    this.hasAttempted = false;
     const urlProvider = async (): Promise<string> => {
-      if (this.attemptCount > 0 && this.options.reconnectJitterMs > 0) {
+      if (this.hasAttempted && this.options.reconnectJitterMs > 0) {
         const jitter = this.options.random() * this.options.reconnectJitterMs;
         await new Promise((resolve) => setTimeout(resolve, jitter));
       }
       this.attemptCount++;
+      this.hasAttempted = true;
       if (this.failedAttempts >= this.options.failuresBeforeHostSwitch && this.hosts.length > 1) {
         this.hostIndex = (this.hostIndex + 1) % this.hosts.length;
         this.failedAttempts = 0;
@@ -221,6 +224,7 @@ export class BinanceStreamClient implements MarketStreamApi {
 
   private readonly handleOpen = (): void => {
     this.isOpen = true;
+    this.attemptCount = 0;
     this.attemptOpened = true;
     this.failedAttempts = 0;
     this.serverStreams = new Set(this.connectingStreams);
@@ -333,6 +337,7 @@ export class BinanceStreamClient implements MarketStreamApi {
       status,
       host: status === 'idle' ? null : this.currentHost,
       streamCount: this.serverStreams.size,
+      attempt: status === 'open' || status === 'idle' ? 0 : this.attemptCount,
     });
   }
 }

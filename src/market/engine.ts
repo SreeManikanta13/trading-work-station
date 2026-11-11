@@ -95,6 +95,19 @@ export class MarketDataEngine implements MarketDataSource {
     return this.acquire(`candles:${symbol}`, (ctx) => new KlineFeed(symbol, ctx));
   }
 
+  /** Stops every feed and pending timer immediately (used on teardown). */
+  dispose(): void {
+    if (this.flushTimer !== null) clearTimeout(this.flushTimer);
+    this.flushTimer = null;
+    this.entries.forEach((entry) => {
+      if (entry.stopTimer !== null) clearTimeout(entry.stopTimer);
+      entry.feed.stop();
+    });
+    this.entries.clear();
+    this.dirty.clear();
+    this.removed.clear();
+  }
+
   /** Number of feeds running (for tests and diagnostics). */
   get activeFeedKeys(): string[] {
     return [...this.entries.keys()];
@@ -107,7 +120,13 @@ export class MarketDataEngine implements MarketDataSource {
       if (entry.stopTimer !== null) clearTimeout(entry.stopTimer);
       entry.stopTimer = null;
     } else {
-      const feed = create({ rest: this.rest, stream: this.stream, markDirty: () => { this.markDirty(key); } });
+      const feed = create({
+        rest: this.rest,
+        stream: this.stream,
+        markDirty: (immediate) => {
+          this.markDirty(key, immediate);
+        },
+      });
       entry = { feed, refs: 1, stopTimer: null };
       this.entries.set(key, entry);
       this.removed.delete(key);
@@ -133,8 +152,14 @@ export class MarketDataEngine implements MarketDataSource {
     };
   }
 
-  private markDirty(key: string): void {
+  private markDirty(key: string, immediate = false): void {
     this.dirty.add(key);
+    if (immediate) {
+      if (this.flushTimer !== null) clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+      this.flush();
+      return;
+    }
     this.scheduleFlush();
   }
 

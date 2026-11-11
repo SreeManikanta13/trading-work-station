@@ -24,6 +24,7 @@ export class TradeFeed implements Feed {
   private readonly ctx: FeedContext;
   private trades: Trade[] = [];
   private status: FeedStatus = 'loading';
+  private updatedAt: number | null = null;
   private unsubscribe: (() => void) | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private attempt = 0;
@@ -56,12 +57,13 @@ export class TradeFeed implements Feed {
   }
 
   snapshot(): FeedSnapshot {
-    return { collection: 'tradeTapes', value: { status: this.status, trades: this.trades } };
+    return { collection: 'tradeTapes', value: { status: this.status, trades: this.trades, updatedAt: this.updatedAt } };
   }
 
   private readonly handleMessage = (raw: unknown): void => {
     const parsed = AggTradeEventSchema.safeParse(raw);
     if (!parsed.success || parsed.data.s !== this.symbol) return;
+    this.updatedAt = Date.now();
     this.merge([toTrade(parsed.data)]);
     if (this.status === 'stale' || this.status === 'error') this.status = 'live';
   };
@@ -75,7 +77,9 @@ export class TradeFeed implements Feed {
         if (this.stopped || generation !== this.generation) return;
         this.attempt = 0;
         this.status = 'live';
+        this.updatedAt ??= Date.now();
         this.merge(history.map(toTrade));
+        this.ctx.markDirty();
       },
       (error: unknown) => {
         if (this.stopped || generation !== this.generation) return;

@@ -26,6 +26,7 @@ export class KlineFeed implements Feed {
   /** Stream updates received before history arrived, keyed by open time. */
   private early = new Map<number, Candle>();
   private status: FeedStatus = 'loading';
+  private updatedAt: number | null = null;
   private unsubscribe: (() => void) | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private attempt = 0;
@@ -60,7 +61,7 @@ export class KlineFeed implements Feed {
   snapshot(): FeedSnapshot {
     return {
       collection: 'candles',
-      value: { status: this.status, candles: this.candles, historyVersion: this.historyVersion },
+      value: { status: this.status, candles: this.candles, historyVersion: this.historyVersion, updatedAt: this.updatedAt },
     };
   }
 
@@ -76,6 +77,7 @@ export class KlineFeed implements Feed {
       close: Number(k.c),
       volume: Number(k.v),
     };
+    this.updatedAt = Date.now();
     if (!this.historyLoaded) {
       this.early.set(candle.time, candle);
       return;
@@ -96,6 +98,7 @@ export class KlineFeed implements Feed {
         this.historyVersion++;
         this.attempt = 0;
         this.status = 'live';
+        this.updatedAt ??= Date.now();
         for (const candle of [...this.early.values()].sort((a, b) => a.time - b.time)) this.upsert(candle);
         this.early.clear();
         this.ctx.markDirty();

@@ -54,6 +54,7 @@ export class TickerSnapshotLoader {
                   highPrice: t.highPrice,
                   lowPrice: t.lowPrice,
                   time: t.closeTime,
+                  receivedAt: Date.now(),
                 },
               ]),
             ),
@@ -117,6 +118,7 @@ export class TickerFeed implements Feed {
       highPrice: e.h,
       lowPrice: e.l,
       time: e.E,
+      receivedAt: Date.now(),
     });
   };
 

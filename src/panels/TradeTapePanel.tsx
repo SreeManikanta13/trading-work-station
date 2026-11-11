@@ -1,6 +1,8 @@
 import { PanelMessage } from '../components/PanelMessage/PanelMessage';
 import { formatFixed, formatTime } from '../market/format';
-import { usePrecision, useTradeTape } from '../market/hooks';
+import { tradeTapeStatus } from '../market/dataStatus';
+import { useConnection, usePrecision, useTradeTape } from '../market/hooks';
+import { useNow } from '../market/useNow';
 import type { PanelProps } from './types';
 import table from './table.module.css';
 import styles from './TradeTapePanel.module.css';
@@ -11,17 +13,19 @@ const DISPLAYED_TRADES = 60;
 export function TradeTapePanel({ symbol }: PanelProps) {
   const tape = useTradeTape(symbol);
   const { priceDecimals, quantityDecimals } = usePrecision(symbol);
+  const status = tradeTapeStatus(tape, useConnection(), useNow());
 
   if (!tape || tape.trades.length === 0) {
-    return tape?.status === 'error' ? (
-      <PanelMessage tone="error" title="Trades unavailable" detail="Retrying…" />
+    return status.state === 'error' ? (
+      <PanelMessage tone="error" title="Trades unavailable" detail={status.detail} />
     ) : (
-      <PanelMessage title="Loading trades…" />
+      <PanelMessage title="Loading trades…" detail={status.detail} />
     );
   }
+  const dimmed = status.state === 'reconnecting' || status.state === 'stale';
 
   return (
-    <table className={`${table.table} ${tape.status === 'stale' ? styles.stale : ''}`} aria-label={`${symbol} trades`}>
+    <table className={`${table.table} ${dimmed ? styles.stale : ''}`} aria-label={`${symbol} trades`}>
       <thead>
         <tr>
           <th>Time</th>
