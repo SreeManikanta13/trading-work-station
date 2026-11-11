@@ -75,3 +75,20 @@ describe('TradeFeed', () => {
     expect(tape().trades).toEqual([]);
   });
 });
+
+describe('TradeFeed — connection loss during backfill', () => {
+  it('does not mark the tape live when a pre-disconnect history request completes', async () => {
+    const stream = new FakeStream();
+    const api = fakeRest();
+    let resolveHistory: (value: AggTradeRest[]) => void = () => undefined;
+    api.getAggTrades.mockReturnValue(new Promise((resolve) => { resolveHistory = resolve; }));
+    const feed = new TradeFeed('BTCUSDT', { rest: api, stream, markDirty: vi.fn() });
+    feed.start();
+
+    feed.onConnectionEvent('lost');
+    resolveHistory([rest(1)]);
+    await new Promise((r) => setTimeout(r, 0));
+    const snap = feed.snapshot();
+    expect(snap.collection === 'tradeTapes' && snap.value.status).toBe('stale');
+  });
+});

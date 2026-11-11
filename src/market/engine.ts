@@ -94,6 +94,7 @@ export class MarketDataEngine implements MarketDataSource {
   }
 
   watchCandles(symbol: string): () => void {
+    this.loadPrecision();
     return this.acquire(`candles:${symbol}`, (ctx) => new KlineFeed(symbol, ctx));
   }
 

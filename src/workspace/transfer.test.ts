@@ -32,3 +32,25 @@ describe('workspace export / import', () => {
     expect(workspaceFileName({ ...workspace, name: 'News / Event!' })).toBe('workspace-news-event.json');
   });
 });
+
+describe('import validation of ids and symbols', () => {
+  interface File { workspace: { panels: { id: string }[]; clusters: { symbol: string }[] } }
+
+  it('rejects duplicate panel ids', () => {
+    const file = JSON.parse(serializeWorkspace(workspace)) as File;
+    const [first, second] = file.workspace.panels;
+    if (first && second) second.id = first.id;
+    const result = parseWorkspaceFile(JSON.stringify(file));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain('Duplicate id');
+  });
+
+  it('accepts other Binance symbols but rejects malformed ones', () => {
+    const file = JSON.parse(serializeWorkspace(workspace)) as File;
+    const cluster = file.workspace.clusters[0];
+    if (cluster) cluster.symbol = 'LTCUSDT';
+    expect(parseWorkspaceFile(JSON.stringify(file)).ok).toBe(true);
+    if (cluster) cluster.symbol = 'ltc usdt';
+    expect(parseWorkspaceFile(JSON.stringify(file)).ok).toBe(false);
+  });
+});

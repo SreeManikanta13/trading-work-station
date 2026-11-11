@@ -70,3 +70,43 @@ describe('KlineFeed', () => {
     expect(series().status).toBe('live');
   });
 });
+
+describe('KlineFeed — reloads and connection loss', () => {
+  function manualSetup() {
+    const stream = new FakeStream();
+    const api = fakeRest();
+    const pending: ((value: KlineRest[]) => void)[] = [];
+    api.getKlines.mockImplementation(() => new Promise((resolve) => { pending.push(resolve); }));
+    const feed = new KlineFeed('BTCUSDT', { rest: api, stream, markDirty: vi.fn() });
+    feed.start();
+    const series = () => {
+      const snap = feed.snapshot();
+      if (snap.collection !== 'candles') throw new Error('unexpected');
+      return snap.value;
+    };
+    const flush = () => new Promise((r) => setTimeout(r, 0));
+    return { feed, stream, pending, series, flush };
+  }
+
+  it('keeps live candles received while history is reloading after a reconnect', async () => {
+    const { feed, stream, pending, series, flush } = manualSetup();
+    pending[0]?.([restKline(1, '1.1'), restKline(2, '1.2')]);
+    await flush();
+
+    feed.onConnectionEvent('lost');
+    feed.onConnectionEvent('reopen');
+    stream.push(STREAM, klineEvent(3, '1.35')); // arrives during the reload
+    pending[1]?.([restKline(1, '1.1'), restKline(2, '1.2'), restKline(3, '1.3')]); // older than the stream
+    await flush();
+
+    expect(series().candles.at(-1)).toMatchObject({ time: 180, close: 1.35 });
+  });
+
+  it('does not mark the chart live when a pre-disconnect history request completes', async () => {
+    const { feed, pending, series, flush } = manualSetup();
+    feed.onConnectionEvent('lost');
+    pending[0]?.([restKline(1, '1.1')]);
+    await flush();
+    expect(series().status).toBe('stale');
+  });
+});

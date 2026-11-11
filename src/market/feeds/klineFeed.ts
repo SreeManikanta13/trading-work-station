@@ -23,8 +23,9 @@ export class KlineFeed implements Feed {
   private candles: Candle[] = [];
   private historyVersion = 0;
   private historyLoaded = false;
-  /** Stream updates received before history arrived, keyed by open time. */
+  /** Stream updates received while a history request is in flight, keyed by open time. */
   private early = new Map<number, Candle>();
+  private loadingHistory = false;
   private status: FeedStatus = 'loading';
   private updatedAt: number | null = null;
   private unsubscribe: (() => void) | null = null;
@@ -51,6 +52,9 @@ export class KlineFeed implements Feed {
 
   onConnectionEvent(event: ConnectionEvent): void {
     if (event === 'lost') {
+      // A history response or retry from before the drop must not mark the chart live again.
+      this.cancelHistory();
+      this.applyEarly();
       this.status = 'stale';
       this.ctx.markDirty();
     } else if (event === 'reopen') {
@@ -78,7 +82,8 @@ export class KlineFeed implements Feed {
       volume: Number(k.v),
     };
     this.updatedAt = Date.now();
-    if (!this.historyLoaded) {
+    // Hold live updates while (re)loading history; they are newer than the REST response.
+    if (!this.historyLoaded || this.loadingHistory) {
       this.early.set(candle.time, candle);
       return;
     }
@@ -86,25 +91,41 @@ export class KlineFeed implements Feed {
     this.upsert(candle);
   };
 
-  private loadHistory(): void {
+  private cancelHistory(): void {
+    this.generation++;
+    this.loadingHistory = false;
     if (this.retryTimer !== null) clearTimeout(this.retryTimer);
     this.retryTimer = null;
-    const generation = ++this.generation;
+  }
+
+  /** Applies held live updates on top of the current candles (only once history exists). */
+  private applyEarly(): void {
+    if (!this.historyLoaded) return;
+    for (const candle of [...this.early.values()].sort((a, b) => a.time - b.time)) this.upsert(candle);
+    this.early.clear();
+  }
+
+  private loadHistory(): void {
+    this.cancelHistory();
+    this.loadingHistory = true;
+    const generation = this.generation;
     this.ctx.rest.getKlines(this.symbol, KLINE_INTERVAL, KLINE_HISTORY_LIMIT).then(
       (history) => {
         if (this.stopped || generation !== this.generation) return;
         this.candles = history.map(fromRest).sort((a, b) => a.time - b.time);
         this.historyLoaded = true;
+        this.loadingHistory = false;
         this.historyVersion++;
         this.attempt = 0;
         this.status = 'live';
         this.updatedAt ??= Date.now();
-        for (const candle of [...this.early.values()].sort((a, b) => a.time - b.time)) this.upsert(candle);
-        this.early.clear();
+        this.applyEarly();
         this.ctx.markDirty();
       },
       (error: unknown) => {
         if (this.stopped || generation !== this.generation) return;
+        this.loadingHistory = false;
+        this.applyEarly(); // keep live updates received during the failed attempt
         if (!this.historyLoaded) this.status = 'error';
         this.retryTimer = setTimeout(() => {
           this.loadHistory();

@@ -47,9 +47,16 @@ export function ScreenTabs({ screens, currentIndex, onSelect }: ScreenTabsProps)
               role="tab"
               aria-selected={index === currentIndex}
               className={styles.tab}
-              title="Double-click to rename"
+              title="Double-click or press F2 to rename"
+              aria-keyshortcuts="F2"
               onClick={() => {
                 onSelect(index);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'F2') {
+                  event.preventDefault();
+                  setRenamingId(screen.id);
+                }
               }}
               onDoubleClick={() => {
                 setRenamingId(screen.id);

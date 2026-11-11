@@ -121,6 +121,12 @@ describe('MarketDataEngine — publishing', () => {
     expect(store.getState().orderBooks.BTCUSDT).toMatchObject({ status: 'syncing', bids: [], asks: [] });
   });
 
+  it('loads precision for chart-only workspaces too', () => {
+    const { engine, rest } = setup();
+    engine.watchCandles('BTCUSDT');
+    expect(rest.getExchangeInfo).toHaveBeenCalledTimes(1);
+  });
+
   it('loads symbol precision from exchangeInfo once', async () => {
     const { engine, rest, store } = setup();
     rest.getExchangeInfo.mockResolvedValue({

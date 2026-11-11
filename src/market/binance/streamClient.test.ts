@@ -262,9 +262,14 @@ describe('BinanceStreamClient — malformed input', () => {
     await settle();
     FakeWebSocket.latest().open();
     FakeWebSocket.latest().receive({ result: null, id: 1 });
-    FakeWebSocket.latest().receive({ error: { code: 2, msg: 'Invalid request' }, id: 2 });
+    // Documented error shapes: top-level code/msg, with or without an id.
+    FakeWebSocket.latest().receive({ code: 2, msg: 'Invalid request: too many parameters', id: 2 });
+    FakeWebSocket.latest().receive({ code: 3, msg: 'Invalid JSON: expected value at line 1 column 1' });
 
-    expect(warn).toHaveBeenCalledWith('Binance stream request 2 failed: Invalid request');
+    expect(warn).toHaveBeenCalledWith('Binance stream request 2 failed (code 2): Invalid request: too many parameters');
+    expect(warn).toHaveBeenCalledWith(
+      'Binance stream request (no id) failed (code 3): Invalid JSON: expected value at line 1 column 1',
+    );
     expect(client.malformedMessages).toBe(0);
   });
 });

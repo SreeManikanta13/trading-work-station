@@ -1,4 +1,4 @@
-import { SYMBOLS } from '../../market/symbols';
+import { SYMBOLS, findSymbol } from '../../market/symbols';
 import styles from './SymbolSelect.module.css';
 
 interface SymbolSelectProps {
@@ -18,6 +18,8 @@ export function SymbolSelect({ value, onChange, label, compact = false }: Symbol
         onChange(event.target.value);
       }}
     >
+      {/* A workspace (e.g. an imported one) may use a symbol outside the standard list: show it as is. */}
+      {!findSymbol(value) && <option value={value}>{value}</option>}
       {SYMBOLS.map((info) => (
         <option key={info.symbol} value={info.symbol}>
           {info.symbol}
